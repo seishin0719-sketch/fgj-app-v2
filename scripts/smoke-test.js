@@ -69,9 +69,12 @@ class Client {
     ok(/script-src 'self'/.test(r.headers.get('content-security-policy') || ''), 'CSP 標頭存在');
     ok(r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options'), 'nosniff / X-Frame-Options');
     const js = (await anon.req('GET', '/js/app.js')).data;
+    const bridge = (await anon.req('GET', '/js/bridge.js')).data;
     ok(!/AQ\.[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|generativelanguage/.test(String(r.data) + js), '前端不含任何 API 金鑰或直連 Gemini');
     ok(!String(appHtml).includes('包租代管租金補貼加碼') && !String(js).includes('const NEWS=[') && !String(js).includes('房管家法務專欄'), '前台已移除寫死示範新聞');
     ok(String(appHtml).includes('dailyReportList') && String(js).includes('今日尚無更新'), '前台空狀態為「今日尚無更新」');
+    const oldPriceMarks = ['目前：金牌會員（月繳 $500）', '目前：鑽石會員（月繳 $1,000）', '原價 $500', '原價 $1,000', '年繳方案較月繳節省 60%'];
+    ok(!oldPriceMarks.some(t => String(js).includes(t) || String(bridge).includes(t)), '前台 JS 不含已作廢的會員價格文字');
     r = await anon.req('GET', '/admin/login'); ok(/script-src-attr 'none'/.test(r.headers.get('content-security-policy') || ''), '後台使用更嚴格 CSP');
 
     console.log('\n[3] 註冊 / CSRF / 驗證');
@@ -146,6 +149,8 @@ class Client {
     r = await m.req('GET', '/api/config');
     ok(Array.isArray(r.data.booking.slots) && r.data.booking.slots.length === 20, '設定檔時段數量為 20');
     ok(JSON.stringify(r.data.booking.slots) === JSON.stringify(expectSlots), '20 個時段文字與順序正確');
+    ok(r.data.plans && r.data.plans.gold.monthly === 1 && r.data.plans.gold.yearly === 10, '/api/config 金牌為測試價 1／10');
+    ok(r.data.plans.diamond.monthly === 2 && r.data.plans.diamond.yearly === 20, '/api/config 鑽石為測試價 2／20');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: '2099-01-01', slot: '13:00-13:30', summary: '同日同時段第二筆申請' }); ok(r.status === 200, '同日同時段第二筆申請（待確認）仍可送出');
     r = await m.req('POST', '/api/orders', { plan: 'gold', cycle: 'monthly' }); const o3 = r.data.order.order_no;
     await m.req('POST', `/api/pay/mock/${o3}/complete`, { result: 'fail' });

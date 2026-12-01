@@ -3,9 +3,19 @@
 let LEVEL='free'; // free | gold | diamond
 const PLAN={
   free:{lv:'免費會員',badge:'基礎方案',desc:'可查閱基礎法律資料與範本預覽。升級金牌／鑽石解鎖每日報、線上諮詢與預約服務。',sub:'目前：免費方案'},
-  gold:{lv:'金牌會員',badge:'熱門推薦',desc:'已解鎖：完整每日報、線上即時諮詢、全部範本產生器。',sub:'目前：金牌會員（月繳 $500）'},
-  diamond:{lv:'鑽石會員',badge:'尊榮旗艦',desc:'已解鎖：完整每日報、在線諮詢、預約 Live 諮詢（線上／面對面／電話）、全部範本產生器。',sub:'目前：鑽石會員（月繳 $1,000）'}
+  gold:{lv:'金牌會員',badge:'熱門推薦',desc:'已解鎖：完整每日報、線上即時諮詢、全部範本產生器。',sub:'目前：金牌會員'},
+  diamond:{lv:'鑽石會員',badge:'尊榮旗艦',desc:'已解鎖：完整每日報、在線諮詢、預約 Live 諮詢（線上／面對面／電話）、全部範本產生器。',sub:'目前：鑽石會員'}
 };
+/* 會員價格由 /api/config（config/prices.json）注入 window.FGJ_PRICES，避免再寫死 */
+function planPriceMap(){ return (window.FGJ_PRICES && window.FGJ_PRICES.plans) || null; }
+function fmtPlanMoney(n){ return (n===null||n===undefined)?'價格未定':'$'+Number(n).toLocaleString(); }
+function planSubText(l){
+  const p=PLAN[l]; if(!p) return '';
+  if(l!=='gold'&&l!=='diamond') return p.sub;
+  const pl=planPriceMap() && planPriceMap()[l];
+  if(pl && pl.monthly!=null) return '目前：'+p.lv+'（月繳 '+fmtPlanMoney(pl.monthly)+'）';
+  return p.sub;
+}
 function setLevel(l){
   LEVEL=l;const p=PLAN[l];
   document.getElementById('homeBanner').querySelector('.lv').textContent=p.lv;
@@ -15,7 +25,7 @@ function setLevel(l){
   document.getElementById('meLv').textContent=p.lv;
   document.getElementById('meBadge').textContent=p.badge;
   document.getElementById('meDesc').textContent=p.desc;
-  document.getElementById('mePlanSub').textContent=p.sub;
+  document.getElementById('mePlanSub').textContent=planSubText(l);
   const mb=document.getElementById('meBanner');
   mb.querySelector('.mb-btn').style.display=(l==='diamond')?'none':'inline-flex';
   // 依等級解除付費功能鎖頭：金牌＝範本+諮詢；鑽石＝再加預約
@@ -1168,6 +1178,8 @@ function printDoc(){window.print()}
 
 /*==================== 會員方案 ====================*/
 function openMember(){
+  const _pr=planPriceMap()||{};
+  const _g=_pr.gold||{}, _d=_pr.diamond||{};
   openModal('升級會員方案',`
     <div style="text-align:center;margin-bottom:16px">
       <div style="font-size:14px;font-weight:800;color:var(--violet-deep)">選擇最適合您的方案</div>
@@ -1187,7 +1199,8 @@ function openMember(){
     <div class="plan vip ${LEVEL==='gold'?'sel':''}" onclick="setLevel('gold')">
       <div class="ribbon">熱門推薦</div>
       <div class="pname">🥇 金牌會員</div>
-      <div class="pprice"><span class="cur">$200</span><span class="per">／月（年繳）</span><span class="ori">原價 $500</span></div>
+      <div class="pprice"><span class="cur">${fmtPlanMoney(_g.monthly)}</span><span class="per">／月繳</span></div>
+      <div class="pprice"><span class="cur">${fmtPlanMoney(_g.yearly)}</span><span class="per">／年繳</span></div>
       <div class="pfeat">
         <span>✓</span>免費會員全部功能<br>
         <span>✓</span><b>每日報</b> — 包租代管最新法規與新知<br>
@@ -1199,7 +1212,8 @@ function openMember(){
     <div class="plan vip ${LEVEL==='diamond'?'sel':''}" onclick="setLevel('diamond')">
       <div class="ribbon">尊榮旗艦</div>
       <div class="pname">💎 鑽石會員</div>
-      <div class="pprice"><span class="cur">$500</span><span class="per">／月（年繳）</span><span class="ori">原價 $1,000</span></div>
+      <div class="pprice"><span class="cur">${fmtPlanMoney(_d.monthly)}</span><span class="per">／月繳</span></div>
+      <div class="pprice"><span class="cur">${fmtPlanMoney(_d.yearly)}</span><span class="per">／年繳</span></div>
       <div class="pfeat">
         <span>✓</span>金牌會員全部功能<br>
         <span>✓</span><b>每日報</b>完整瀏覽<br>
@@ -1210,7 +1224,7 @@ function openMember(){
       </div>
     </div>
     <button class="btn btn-gold" onclick="closeModal();toast('方案已選定，導向金流付款（展示）')">確認升級並付款</button>
-    <div class="hint">※ 年繳方案較月繳節省 60%。付款完成後立即開通，隨時可於會員中心調整或取消。</div>
+    <div class="hint">※ 付款完成後立即開通。價格以本頁顯示為準（來源：/api/config）；尚未載入時會顯示「價格未定」，請稍後再試。</div>
   `);
 }
 

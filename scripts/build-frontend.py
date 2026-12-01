@@ -83,3 +83,16 @@ out_html = h + '<script src="/js/app.js"></script>\n<script src="/js/bridge.js">
 (root / 'public' / 'app.html').write_text(out_html, encoding='utf-8')
 (root / 'public' / 'js' / 'app.js').write_text('/* 房管家前台主程式（由原版 app.html 抽出，已移除前端 AI 金鑰） */\n' + script, encoding='utf-8')
 print('ok', len(out_html.splitlines()), 'lines html;', len(script.splitlines()), 'lines js')
+
+# 產生後檢查：勿把已作廢的會員價格寫回前台（正式價以 config/prices.json 為準）
+_banned = [
+    '目前：金牌會員（月繳 $500）',
+    '目前：鑽石會員（月繳 $1,000）',
+    '原價 $500',
+    '原價 $1,000',
+    '年繳方案較月繳節省 60%',
+]
+_js = (root / 'public' / 'js' / 'app.js').read_text(encoding='utf-8')
+_hits = [b for b in _banned if b in _js]
+if _hits:
+    sys.exit('build-frontend.py 產生的 app.js 含已作廢的會員價格：' + '、'.join(_hits) + '。請在此腳本加入替換，或改為讀取 /api/config，不要寫死舊價。')
