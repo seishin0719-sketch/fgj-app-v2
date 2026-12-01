@@ -293,6 +293,10 @@ const ISSUES=[
   tip:'💡 漏水鑑定報告是責任歸屬關鍵，建議委請專業抓漏公司並保留報告。',tpl:'房屋修繕通知書'}
 ];
 
+/* 只用於內建的來源字串（ISSUES.src）：把 https 網址轉成可點連結 */
+function linkifyStatic(str){
+  return String(str).replace(/(https:\/\/[^\s｜）)]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer" style="color:inherit">$1</a>');
+}
 function renderIssues(){
   const chips=document.getElementById('issueChips');
   chips.innerHTML=CATS.map(c=>`<button class="chip ${c===curCat?'on':''}" onclick="curCat='${c}';renderIssues()">${c}</button>`).join('');
@@ -308,7 +312,7 @@ function renderIssues(){
         ${x.steps.map((s,i)=>`
           <div class="step"><div class="step-n">${i+1}</div>
             <div class="step-c"><div class="st">${s[0]}</div><div class="sd">${s[1]}</div></div></div>`).join('')}
-        <div class="law-box"><div class="lt">⚖️ 法律依據</div><div class="lc">${x.law}</div></div>
+        <div class="law-box"><div class="lt">⚖️ 法律依據</div><div class="lc">${x.law}</div>${x.lawyer?`<div class="lc" style="margin-top:6px;font-weight:700">⚖️ 待律師確認：${x.lawyer}</div>`:''}${x.src?`<div class="lc" style="margin-top:6px;font-size:10.5px;word-break:break-all">來源：${linkifyStatic(x.src)}</div>`:''}${x.disc?`<div class="lc" style="margin-top:6px;font-size:10.5px">${x.disc}</div>`:''}</div>
         <div class="tip-box">${x.tip}</div>
         <div class="acts">
           <button class="btn btn-sm" style="flex:1;background:var(--violet-pale);color:var(--violet)" onclick="jumpTpl('${x.tpl}')">📄 產生「${x.tpl}」</button>
