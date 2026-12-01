@@ -28,15 +28,6 @@ function setLevel(l){
   });
   if(typeof renderSchool==='function')renderSchool(); // 會員等級變動 → 重算課程折扣
   if(typeof refreshConsult==='function')refreshConsult(); // 會員等級變動 → 諮詢權限
-  // 展示用 setLevel 不可靠前台變數進入鑽石工具；上線版 setLevel 已被 bridge 覆寫。
-  const cur=document.querySelector('.screen.active');
-  if(cur&&(cur.id==='sc-prop'||cur.id==='sc-tax')){
-    if(typeof window.fgjRequireDiamondTool!=='function'||!window.fgjRequireDiamondTool(cur.id)){
-      document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
-      const home=document.getElementById('sc-home');if(home)home.classList.add('active');
-      document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('on',n.dataset.s==='sc-home'));
-    }
-  }
   toast('已切換為 '+p.lv+'（展示用）');
 }
 /* 預約諮詢權限控制 */

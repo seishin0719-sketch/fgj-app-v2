@@ -27,6 +27,10 @@
   function applyLevel(l) {
     const t = window.toast; window.toast = function () {};
     try { origSetLevel(l); } finally { window.toast = t; }
+    const cur = document.querySelector('.screen.active');
+    if (cur && (cur.id === 'sc-prop' || cur.id === 'sc-tax') && (!ME || ME.tier !== 'diamond')) {
+      go('sc-home');
+    }
   }
   window.setLevel = function () { /* v2：等級只能由伺服器（付款完成）變更 */ openMember(); };
 
