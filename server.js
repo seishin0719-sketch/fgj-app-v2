@@ -648,6 +648,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  require('./lib/retention').schedule(db);
   app.listen(PORT, () => console.log(`房管家 v2 已啟動：http://localhost:${PORT}  （AI：${process.env.GEMINI_API_KEY ? 'Gemini' : '測試模式'}；金流：${PAYMENT_PROVIDER}）`));
 }
 module.exports = app;
