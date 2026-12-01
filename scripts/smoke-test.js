@@ -44,6 +44,21 @@ class Client {
     console.log('\n[2] 安全標頭與金鑰');
     r = await anon.req('GET', '/app.html');
     ok(r.status === 200, '前台 app.html 可開啟');
+    r = await anon.req('GET', '/terms.html');
+    ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '服務條款頁可開啟且含草稿標示');
+    ok(String(r.data).includes('服務條款 v0.3') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.3 原文入口、無占位句');
+    r = await anon.req('GET', '/privacy.html');
+    ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '隱私權政策頁可開啟且含草稿標示');
+    ok(String(r.data).includes('隱私權政策 v0.2') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.2 原文入口、無占位句');
+    const prices = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/prices.json'), 'utf8'));
+    const priceNotice = '草稿內價格與功能說明僅供參考，實際價格以 App 為準（金牌月 '
+      + prices.plans.gold.monthly + '／年 ' + prices.plans.gold.yearly
+      + '、鑽石月 ' + prices.plans.diamond.monthly + '／年 ' + prices.plans.diamond.yearly
+      + '），待確認。';
+    const termsHtml = (await anon.req('GET', '/terms.html')).data;
+    const privacyHtml = (await anon.req('GET', '/privacy.html')).data;
+    ok(String(termsHtml).includes(priceNotice), '服務條款頁含價格以 App 為準標示，數字與 prices.json 一致');
+    ok(String(privacyHtml).includes(priceNotice), '隱私權政策頁含價格以 App 為準標示，數字與 prices.json 一致');
     ok(/script-src 'self'/.test(r.headers.get('content-security-policy') || ''), 'CSP 標頭存在');
     ok(r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options'), 'nosniff / X-Frame-Options');
     const js = (await anon.req('GET', '/js/app.js')).data;
@@ -100,7 +115,11 @@ class Client {
 
     console.log('\n[7] AI 代理（金牌）與限流');
     r = await m.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: '房客欠租怎麼辦' }] });
-    ok(r.status === 200 && r.data.mode === 'mock' && /測試模式/.test(r.data.reply), '金牌會員取得模擬回覆（未設金鑰）');
+    ok(r.status === 403 && /勾選確認/.test(r.data.error || ''), '未確認免責不得送出問題');
+    r = await m.req('POST', '/api/ai/disclaimer-ack');
+    ok(r.status === 200 && r.data.user.disclaimerAcked && r.data.user.disclaimerAckVersion, '確認免責並記錄文字版本');
+    r = await m.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: '房客欠租怎麼辦' }] });
+    ok(r.status === 200 && r.data.mode === 'mock' && /測試模式/.test(r.data.reply) && !r.data.emergencyAlert, '金牌會員取得模擬回覆（未設金鑰）');
     r = await m.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: 'x'.repeat(2001) }] }); ok(r.status === 400, '超長訊息 → 400');
     let last; for (let i = 0; i < 5; i++) last = await m.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: '第' + i + '題' }] });
     ok(last.status === 429, '金牌每分鐘上限 5 次 → 第 6 次 429');

@@ -342,6 +342,15 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
 .chip.on{background:var(--gold-grad);color:#3B0764}
 .hint{font-size:11px;color:var(--text-sub);line-height:1.7;margin-top:9px}
 .disclaimer{font-size:10px;color:#9CA3AF;text-align:center;padding:16px 20px;line-height:1.7}
+.consult-sticky{position:sticky;top:44px;z-index:19;background:#FFFBF0;border-bottom:1px solid rgba(212,175,55,.45);padding:8px 14px;font-size:11px;line-height:1.7;color:#78350F}
+.consult-sticky b{color:var(--gold-deep)}
+.chat-ack{margin:0 0 12px;padding:12px;border-radius:12px;background:#FFFBF0;border:1px solid rgba(212,175,55,.45)}
+.chat-ack .ack-t{font-size:13px;font-weight:800;color:var(--violet-deep);margin-bottom:8px}
+.chat-ack .ack-d{font-size:12px;color:var(--text);line-height:1.7;margin-bottom:10px}
+.chat-ack label{font-size:12px;color:var(--violet-deep);display:flex;gap:8px;align-items:flex-start;line-height:1.6}
+.emerg-banner{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;font-weight:700;line-height:1.6}
+a.legal-link{color:inherit;text-decoration:underline}
+.login-wrap a.legal-link{color:var(--gold-light)}
 .gold-div{height:2px;background:var(--gold-grad);margin:0 14px;opacity:.6}
 .empty{padding:44px 20px;text-align:center;color:var(--text-sub);font-size:12.5px}
 .empty .ei{font-size:44px;margin-bottom:12px;opacity:.35}
@@ -373,6 +382,8 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
 .sos-main .smi{font-size:38px;position:relative}
 .sos-main .smt{font-size:17px;font-weight:800;margin-top:7px;position:relative;letter-spacing:1px}
 .sos-main .smd{font-size:11.5px;opacity:.92;margin-top:5px;position:relative;line-height:1.6}
+.sos-main-calls{display:flex;gap:10px;margin-top:14px;position:relative}
+.sos-main-calls .call-btn{flex:1;text-align:center;text-decoration:none}
 .sos-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:14px}
 .sos-b{background:var(--white);border-radius:14px;padding:12px 4px;text-align:center;
   box-shadow:var(--shadow);cursor:pointer;border:1px solid rgba(212,175,55,.2);transition:.2s}
@@ -461,7 +472,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
             <div onclick="toast('第三方登入尚未開放')">💬</div><div onclick="toast('第三方登入尚未開放')">🍎</div><div onclick="toast('第三方登入尚未開放')">✉️</div>
           </div>
           <div style="text-align:center;font-size:10.5px;color:rgba(255,255,255,.55);margin-top:22px;line-height:1.7">
-            註冊即表示同意《服務條款》與《隱私權政策》<br>本平台提供法律資訊參考，非律師專業意見
+            註冊即表示同意《<a class="legal-link" href="/terms.html" target="_blank" rel="noopener">服務條款</a>》與《<a class="legal-link" href="/privacy.html" target="_blank" rel="noopener">隱私權政策</a>》<br>本平台提供法律資訊參考，非律師專業意見
           </div>
         </div>
       </div>
@@ -491,7 +502,7 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
           <label class="fl">確認密碼</label>
           <input class="input" type="password" id="rg-pwd2" autocomplete="new-password" placeholder="請再輸入一次">
           <div style="font-size:10.5px;color:rgba(255,255,255,.7);margin:6px 0 16px;line-height:1.6">
-            <label><input type="checkbox" id="rg-agree"> 我已閱讀並同意服務條款與隱私權政策</label>
+            <label><input type="checkbox" id="rg-agree"> 我已閱讀並同意<a class="legal-link" href="/terms.html" target="_blank" rel="noopener">服務條款</a>與<a class="legal-link" href="/privacy.html" target="_blank" rel="noopener">隱私權政策</a></label>
           </div>
           <button class="btn btn-gold" onclick="doRegister()">註冊並開始使用</button>
           <div style="text-align:center;font-size:11.5px;color:rgba(255,255,255,.75);margin-top:16px">
@@ -674,6 +685,10 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
     <!-- ===== 預約諮詢 ===== -->
     <div class="screen" id="sc-consult">
       <div class="sub-bar"><span class="bk" onclick="go('sc-home')">‹</span><span class="st">預約諮詢</span></div>
+      <div class="consult-sticky" id="consultLegalNotice">
+        <span id="consultDisclaimer">AI 提供一般法律資訊，不是律師意見，內容可能有誤或已過時，重要事項請洽執業律師。</span><br>
+        <span id="consultEmergency">如有人身安全危險，請撥打 110 或 119。</span>
+      </div>
       <div style="padding:0 14px 14px">
         <div class="member-banner" style="margin:14px 0">
           <div class="mb-top"><span class="lv">付費會員專屬</span><span class="badge">金牌 + 鑽石</span></div>
@@ -685,10 +700,16 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
           <div class="sec-title" style="margin:0 0 12px"><span class="bar"></span>💬 在線諮詢（即時互動）<span class="tag tag-gold" style="margin-left:6px">金牌+</span></div>
           <div id="chatGuard"></div>
           <div id="chatWrap" style="display:none">
+            <div class="chat-ack" id="chatAck" style="display:none">
+              <div class="ack-t">使用前請先確認</div>
+              <div class="ack-d" id="chatAckPrompt">第一次使用線上諮詢前，請勾選確認下列說明。未勾選前無法送出問題。</div>
+              <label><input type="checkbox" id="chatAckCheck"> <span id="chatAckLabel">我已閱讀並同意《<a class="legal-link" href="/terms.html" target="_blank" rel="noopener">服務條款</a>》與《<a class="legal-link" href="/privacy.html" target="_blank" rel="noopener">隱私權政策</a>》，了解本服務由 AI 提供租賃相關的一般法律資訊，不是律師意見，也不成立委任關係；內容可能有誤或已過時，重要事項我會洽詢執業律師。</span></label>
+              <button type="button" class="btn btn-gold" style="margin-top:12px" id="chatAckBtn" onclick="ackDisclaimer()">確認並開始諮詢</button>
+            </div>
             <div class="chat-box" id="chatBox">
               <div class="msg" data-welcome="1"><div class="av">AI</div><div class="body"><div class="bub">您好，我是房管家 <b>AI 法務助理</b>。請描述您的租屋問題，我會依台灣租賃相關法律提供參考建議。<br>您可以詢問租金糾紛、押金爭議、終止租約、存證信函、點交程序等。若需律師即時對話，可預約下方 Live 諮詢（鑽石會員專屬）。</div></div></div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:11px">
+            <div id="chatComposer" style="display:flex;gap:8px;margin-top:11px">
               <input class="input" id="chatIn" placeholder="輸入您的問題…" style="margin:0;flex:1" autocomplete="off">
               <button type="button" class="btn btn-sm" id="chatSend" style="padding:9px 16px" onclick="sendMsg()">送出</button>
             </div>
@@ -738,17 +759,17 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
         </div>
 
         <div class="card">
-          <div class="sec-title" style="margin:0 0 12px"><span class="bar"></span>🔗 加入房管家 LINE OA</div>
+          <div class="sec-title" style="margin:0 0 12px"><span class="bar"></span>🔗 加入包租公致富學院 LINE OA</div>
           <div style="text-align:center;padding:8px 0">
             <div style="font-size:44px">💬</div>
-            <div style="font-size:13px;font-weight:700;color:var(--violet-deep);margin:9px 0 5px">房管家官方 LINE 帳號</div>
+            <div style="font-size:13px;font-weight:700;color:var(--violet-deep);margin:9px 0 5px">包租公致富學院官方 LINE 帳號</div>
             <div style="font-size:11.5px;color:var(--text-sub);line-height:1.7;margin-bottom:13px">
               加入好友即可接收每日報推播、<br>即時線上諮詢與預約提醒
             </div>
             <a href="https://lin.ee/TMsTOY1" target="_blank" style="text-decoration:none">
               <button class="btn btn-gold" style="background:#06C755;color:#fff">加入 LINE OA 好友</button>
             </a>
-            <div style="font-size:10.5px;color:var(--text-sub);margin-top:11px">ID：@fangguanjen │ https://lin.ee/TMsTOY1</div>
+            <div style="font-size:10.5px;color:var(--text-sub);margin-top:11px">ID：@720makfu │ <a href="https://lin.ee/TMsTOY1" target="_blank" rel="noopener">https://lin.ee/TMsTOY1</a></div>
           </div>
         </div>
       </div>
@@ -845,10 +866,14 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
     <div class="screen" id="sc-sos">
       <div class="sub-bar"><span class="bk" onclick="go('sc-home')">‹</span><span class="st">緊急服務專線</span></div>
       <div style="padding-bottom:14px">
-        <div class="sos-main" onclick="callSos('房管家 24H 客服專線','0800-123-456')">
+        <div class="sos-main">
           <div class="smi">🚨</div>
-          <div class="smt">SOS 一鍵求助</div>
-          <div class="smd">立即接通房管家 24H 法務客服<br>由專人協助判斷並即時調度服務</div>
+          <div class="smt">SOS 緊急求助</div>
+          <div class="smd">如有人身安全危險，請撥打 110 或 119。</div>
+          <div class="sos-main-calls">
+            <a class="call-btn" href="tel:110">撥打 110</a>
+            <a class="call-btn" href="tel:119">撥打 119</a>
+          </div>
         </div>
         <div class="sec-title"><span class="bar"></span>🛠️ 緊急服務叫修</div>
         <div class="sos-grid" id="sosGrid"></div>
@@ -864,9 +889,8 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
           </div>
           <div class="card">
             <div class="sec-title" style="margin:0 0 10px"><span class="bar"></span>☎️ 公共緊急電話</div>
-            <div class="contact"><div class="ci">🚓</div><div class="cn"><div class="n">報案專線</div><div class="p">110</div></div><button class="call-btn" onclick="toast('撥打 110')">撥打</button></div>
-            <div class="contact"><div class="ci">🚑</div><div class="cn"><div class="n">救護車／消防</div><div class="p">119</div></div><button class="call-btn" onclick="toast('撥打 119')">撥打</button></div>
-            <div class="contact"><div class="ci">⚖️</div><div class="cn"><div class="n">法律扶助基金會</div><div class="p">412-8518</div></div><button class="call-btn" onclick="toast('撥打 412-8518')">撥打</button></div>
+            <div class="contact"><div class="ci">🚓</div><div class="cn"><div class="n">報案專線</div><div class="p">110</div></div><a class="call-btn" href="tel:110">撥打</a></div>
+            <div class="contact"><div class="ci">🚑</div><div class="cn"><div class="n">救護車／消防</div><div class="p">119</div></div><a class="call-btn" href="tel:119">撥打</a></div>
             <div class="contact"><div class="ci">🏛️</div><div class="cn"><div class="n">1999 市民服務專線</div><div class="p">各縣市政服務</div></div><button class="call-btn" onclick="toast('撥打 1999')">撥打</button></div>
           </div>
         </div>
@@ -896,12 +920,12 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
         <div class="list-item" onclick="openMember()"><div class="li-ico">💳</div><div class="li-c"><div class="lt">我的訂閱與帳單</div><div class="ld" id="mePlanSub">目前：免費方案</div></div><div class="li-ar">›</div></div>
         <div class="list-item"><div class="li-ico">📁</div><div class="li-c"><div class="lt">我的文件（雲端存檔）</div><div class="ld">即將推出</div></div><div class="li-ar">›</div></div>
         <div class="list-item"><div class="li-ico">🔔</div><div class="li-c"><div class="lt">通知設定</div><div class="ld">合約到期、租金催收提醒</div></div><div class="li-ar">›</div></div>
-        <div class="list-item"><div class="li-ico">❓</div><div class="li-c"><div class="lt">常見問題 / 客服</div><div class="ld">LINE OA：@fangguanjen</div></div><div class="li-ar">›</div></div>
+        <div class="list-item"><div class="li-ico">❓</div><div class="li-c"><div class="lt">常見問題 / 客服</div><div class="ld">LINE OA：包租公致富學院 @720makfu</div></div><div class="li-ar">›</div></div>
       </div>
       <div class="card">
         <div class="list-item" onclick="doLogout()"><div class="li-ico" style="background:#FEE2E2">🚪</div><div class="li-c"><div class="lt" style="color:var(--danger)">登出帳號</div></div><div class="li-ar">›</div></div>
       </div>
-      <div class="disclaimer">房管家 v1.0　│　服務條款　│　隱私權政策<br>法律資訊僅供參考，非律師專業意見</div>
+      <div class="disclaimer">房管家 v1.0　│　<a class="legal-link" href="/terms.html" target="_blank" rel="noopener">服務條款</a>　│　<a class="legal-link" href="/privacy.html" target="_blank" rel="noopener">隱私權政策</a><br>法律資訊僅供參考，非律師專業意見</div>
     </div>
   </div>
 

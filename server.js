@@ -9,6 +9,8 @@ const { open } = require('./lib/db');
 const S = require('./lib/security');
 const ai = require('./lib/ai');
 const payments = require('./lib/payments');
+const legal = require('./lib/legal-copy');
+const legalPages = require('./lib/legal-pages');
 
 // ---------- 設定 ----------
 loadDotEnv(path.join(__dirname, '.env'));
@@ -78,6 +80,8 @@ app.use('/api', csrfGuard);
 app.get('/', (req, res) => res.redirect('/app.html'));
 app.get('/favicon.ico', (req, res) => res.redirect(301, '/assets/logo.svg'));
 app.get('/admin.html', (req, res) => res.redirect('/admin'));
+app.get('/terms.html', (req, res) => { res.set('Cache-Control', 'no-store'); res.type('html').send(legalPages.page('terms')); });
+app.get('/privacy.html', (req, res) => { res.set('Cache-Control', 'no-store'); res.type('html').send(legalPages.page('privacy')); });
 app.use(express.static(path.join(__dirname, 'public'), { index: false, extensions: false, redirect: false }));
 
 // ---------- 公開 API ----------
@@ -93,7 +97,8 @@ app.get('/api/config', (req, res) => {
     plans: Object.fromEntries(Object.entries(PRICES.plans).map(([k, p]) => [k, { name: p.name, monthly: p.monthly, yearly: p.yearly }])),
     tiers: Object.fromEntries(Object.entries(PLANS.tiers).map(([k, t]) => [k, { label: t.label, aiPerDay: t.aiPerDay, booking: t.booking }])),
     booking: { slots: PLANS.bookingSlots, types: PLANS.bookingTypes, categories: PLANS.bookingCategories },
-    paymentProvider: PAYMENT_PROVIDER
+    paymentProvider: PAYMENT_PROVIDER,
+    legal: legal.publicCopy()
   });
 });
 
@@ -161,10 +166,20 @@ app.get('/api/me', requireMember, (req, res) => {
 });
 
 // ---------- AI 代理 ----------
+app.post('/api/ai/disclaimer-ack', requireMember, wrap(async (req, res) => {
+  const ver = legal.ackVersion();
+  const text = legal.COPY.ackCheckbox;
+  db.prepare("UPDATE users SET disclaimer_ack_at=datetime('now'), disclaimer_ack_version=?, disclaimer_ack_text=? WHERE id=?").run(ver, text, req.user.id);
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
+  audit(u.id, 'disclaimer_ack', 'user:' + u.id, JSON.stringify({ version: ver }), req);
+  res.json({ ok: true, user: publicUser(u) });
+}));
+
 app.post('/api/ai/chat', requireMember, wrap(async (req, res) => {
   const tier = effectiveTier(req.user);
   const lim = PLANS.tiers[tier];
   if (!lim || lim.aiPerDay <= 0) throw S.bad('線上 AI 諮詢為金牌會員以上功能，請先升級', 403);
+  if (!legal.hasCurrentAck(req.user)) throw S.bad(legal.COPY.ackRequired, 403);
   const now = Date.now();
   const day = db.prepare('SELECT COUNT(*) c FROM ai_usage WHERE user_id=? AND ts>?').get(req.user.id, startOfTaipeiDay(now)).c;
   const min = db.prepare('SELECT COUNT(*) c FROM ai_usage WHERE user_id=? AND ts>?').get(req.user.id, now - 60000).c;
@@ -174,11 +189,13 @@ app.post('/api/ai/chat', requireMember, wrap(async (req, res) => {
   if (!msgs.length) throw S.bad('請輸入問題');
   const clean = msgs.map(m => ({ role: m.role === 'model' ? 'model' : 'user', text: S.V.str(m.text, { min: 1, max: 2000, name: '訊息' }) }));
   if (clean[clean.length - 1].role !== 'user') throw S.bad('訊息格式錯誤');
+  const lastUser = [...clean].reverse().find(m => m.role === 'user') || clean[clean.length - 1];
+  const em = legal.detectEmergency(lastUser.text);
   let out;
-  try { out = await ai.chat(clean); }
+  try { out = await ai.chat(clean, { emergency: !!em.alert }); }
   catch (e) { console.error('[AI] upstream error:', e.message); throw S.bad('目前 AI 連線較忙，請稍後再試', 502); }
   db.prepare('INSERT INTO ai_usage (user_id,ts,mode) VALUES (?,?,?)').run(req.user.id, now, out.mode);
-  res.json({ reply: out.reply, mode: out.mode, remainingToday: lim.aiPerDay - day - 1 });
+  res.json({ reply: out.reply, mode: out.mode, remainingToday: lim.aiPerDay - day - 1, emergencyAlert: !!em.alert, emergencyText: em.alert ? em.text : null });
 }));
 
 // ---------- 訂單與金流 ----------
@@ -600,7 +617,7 @@ function effectiveTier(u) {
   return u.tier;
 }
 function publicUser(u) {
-  return { id: u.id, name: u.name, email: S.maskEmail(u.email), phone: S.maskPhone(u.phone), identity: u.identity, tier: effectiveTier(u), tierExpiresAt: u.tier_expires_at };
+  return { id: u.id, name: u.name, email: S.maskEmail(u.email), phone: S.maskPhone(u.phone), identity: u.identity, tier: effectiveTier(u), tierExpiresAt: u.tier_expires_at, disclaimerAcked: legal.hasCurrentAck(u), disclaimerAckVersion: u.disclaimer_ack_version || null };
 }
 function parseDbTime(s) { return Date.parse(String(s).replace(' ', 'T') + 'Z'); } // DB 時間一律存 UTC
 function startOfTaipeiDay(ms) { const off = 8 * 3600e3; return Math.floor((ms + off) / 86400e3) * 86400e3 - off; }

@@ -37,7 +37,48 @@
       $('mePlanSub').textContent = '目前：' + (CFG ? CFG.tiers[ME.tier].label : ME.tier) + '（到期：' + toTaipeiDate(ME.tierExpiresAt) + '）';
     }
     loadKb(); loadServerTemplates(); loadMyBookings();
+    syncChatAck();
   }
+  function legalCopy() { return (CFG && CFG.legal) || {}; }
+  function applyLegalCopy() {
+    const L = legalCopy();
+    if (!L.standingDisclaimer) return;
+    if ($('consultDisclaimer')) $('consultDisclaimer').textContent = L.standingDisclaimer;
+    if ($('consultEmergency')) $('consultEmergency').textContent = L.emergencyStanding;
+    if ($('chatAckPrompt')) $('chatAckPrompt').textContent = L.ackPrompt;
+    if ($('chatAckBtn')) $('chatAckBtn').textContent = L.ackButton;
+    const label = $('chatAckLabel');
+    if (label && L.ackCheckbox) {
+      const terms = '<a class="legal-link" href="' + esc(L.termsUrl) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">' + esc(L.termsLabel) + '</a>';
+      const privacy = '<a class="legal-link" href="' + esc(L.privacyUrl) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">' + esc(L.privacyLabel) + '</a>';
+      label.innerHTML = esc(L.ackCheckbox)
+        .replace('《' + esc(L.termsLabel) + '》', '《' + terms + '》')
+        .replace('《' + esc(L.privacyLabel) + '》', '《' + privacy + '》');
+    }
+  }
+  function syncChatAck() {
+    const acked = !!(ME && ME.disclaimerAcked);
+    const goldUp = !!(ME && (ME.tier === 'gold' || ME.tier === 'diamond'));
+    const ack = $('chatAck');
+    const composer = $('chatComposer');
+    if (ack) ack.style.display = (goldUp && !acked) ? 'block' : 'none';
+    if (composer) composer.style.display = goldUp ? 'flex' : 'none';
+    const inEl = $('chatIn'), btn = $('chatSend');
+    if (inEl) inEl.disabled = !acked;
+    if (btn) btn.disabled = !acked;
+    if (!acked && inEl) inEl.placeholder = '請先勾選確認後再提問';
+    else if (inEl) inEl.placeholder = '輸入您的問題…';
+  }
+  window.ackDisclaimer = async function () {
+    const box = $('chatAckCheck');
+    if (!box || !box.checked) { toast(legalCopy().ackRequired || '請先勾選確認'); return; }
+    try {
+      const r = await api('POST', '/api/ai/disclaimer-ack');
+      if (r.user) ME = r.user;
+      syncChatAck();
+      toast('已確認，可以開始提問');
+    } catch (e) { toast(e.message); }
+  };
   function toTaipeiDate(s) {
     const d = new Date(String(s).replace(' ', 'T') + 'Z');
     return d.toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
@@ -121,6 +162,8 @@
     const el = $('chatIn'); const btn = $('chatSend');
     const txt = el && el.value.trim();
     if (!txt || sending) return;
+    if (!ME) { toast('請先登入會員後再使用線上諮詢。'); return; }
+    if (!ME.disclaimerAcked) { toast(legalCopy().ackRequired || '請先閱讀並勾選確認後再送出問題'); return; }
     sending = true;
     if (btn) btn.disabled = true;
     const box = $('chatBox');
@@ -128,16 +171,16 @@
     el.value = '';
     const users = box.querySelectorAll('.msg.me');
     scrollChatTo(users[users.length - 1]);
-    if (!ME) { addAIReply('請先登入會員後再使用線上諮詢。'); sending = false; if (btn) btn.disabled = false; return; }
     aiHistory.push({ role: 'user', text: txt.slice(0, 2000) });
     addTyping();
     try {
       const r = await api('POST', '/api/ai/chat', { messages: aiHistory.slice(-12) });
-      removeTyping(); addAIReply(r.reply);
+      removeTyping(); addAIReply(r.reply, { emergency: !!r.emergencyAlert, emergencyText: r.emergencyText || legalCopy().emergencyAlert });
       aiHistory.push({ role: 'model', text: String(r.reply).slice(0, 2000) });
     } catch (e) {
       removeTyping(); aiHistory.pop();
-      addAIReply('⚠️ ' + e.message + (e.status >= 500 ? '\n若情況緊急，請加入 LINE OA（https://lin.ee/TMsTOY1）由專人協助。' : ''));
+      const suffix = legalCopy().aiErrorSuffix || '如有人身安全危險，請撥打 110 或 119。';
+      addAIReply('⚠️ ' + e.message + (e.status >= 500 ? '\n' + suffix : ''));
     } finally {
       sending = false;
       if (btn) btn.disabled = false;
@@ -218,6 +261,7 @@
   (async function init() {
     try {
       CFG = await api('GET', '/api/config');
+      applyLegalCopy();
       fillSelect('bkType', CFG.booking.types); fillSelect('bkCat', CFG.booking.categories); fillSelect('bkSlot', CFG.booking.slots);
       const tomorrow = new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
       if ($('bkDate')) $('bkDate').min = tomorrow;

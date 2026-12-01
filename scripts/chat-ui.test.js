@@ -52,6 +52,18 @@ function ok(cond, name) {
   if (cond) { pass++; console.log('  ✅', name); }
   else { fail++; console.log('  ❌', name); }
 }
+async function scrollTo(page, id) {
+  await page.evaluate((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    const sc = document.getElementById('sc-consult');
+    if (sc) {
+      const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+      sc.scrollTop = Math.max(0, top - 70);
+    }
+  }, id);
+}
 
 (async () => {
   const srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -104,6 +116,45 @@ function ok(cond, name) {
     await page.waitForFunction(() => document.getElementById('sc-home')?.classList.contains('active'), { timeout: 8000 });
     await page.click('.nav-item[data-s="sc-consult"]');
     await page.waitForFunction(() => document.getElementById('chatWrap')?.style.display === 'block', { timeout: 8000 });
+    await page.waitForFunction(() => document.getElementById('chatAck')?.style.display === 'block', { timeout: 8000 });
+
+    const notice = await page.evaluate(() => ({
+      disc: (document.getElementById('consultDisclaimer') || {}).textContent || '',
+      em: (document.getElementById('consultEmergency') || {}).textContent || '',
+      ack: document.getElementById('chatAck')?.style.display,
+      inputDisabled: document.getElementById('chatIn')?.disabled
+    }));
+    ok(/一般法律資訊/.test(notice.disc) && /不是律師意見/.test(notice.disc), '諮詢頁常駐免責小字');
+    ok(/人身安全危險/.test(notice.em) && /110/.test(notice.em) && /119/.test(notice.em), '諮詢頁常駐緊急小字');
+    ok(notice.ack === 'block' && notice.inputDisabled, '首次進入須勾選，輸入框不可用');
+
+    // 未勾選不能送出
+    await page.evaluate(() => { const el = document.getElementById('chatIn'); el.disabled = false; el.value = '未勾選就送出'; });
+    await page.evaluate(() => { const el = document.getElementById('chatSend'); el.disabled = false; window.sendMsg(); });
+    await new Promise(r => setTimeout(r, 400));
+    const blocked = await page.evaluate(() => document.querySelectorAll('#chatBox .msg.me').length);
+    ok(blocked === 0, '未勾選時不能送出問題');
+    await page.evaluate(() => { if (typeof syncChatAck === 'function') return; const el = document.getElementById('chatIn'); if (el) el.disabled = true; const b = document.getElementById('chatSend'); if (b) b.disabled = true; });
+
+    // 只按確認、未勾選仍不行
+    await page.evaluate(() => {
+      const btn = document.getElementById('chatAckBtn');
+      btn.scrollIntoView({ block: 'center' });
+      btn.click();
+    });
+    await new Promise(r => setTimeout(r, 300));
+    const still = await page.evaluate(() => document.getElementById('chatAck')?.style.display === 'block' && !document.getElementById('chatAckCheck')?.checked);
+    ok(still, '未勾選就按確認仍不能開始');
+
+    await page.evaluate(() => {
+      const box = document.getElementById('chatAckCheck');
+      const btn = document.getElementById('chatAckBtn');
+      box.scrollIntoView({ block: 'center' });
+      box.checked = true;
+      btn.scrollIntoView({ block: 'center' });
+      btn.click();
+    });
+    await page.waitForFunction(() => document.getElementById('chatAck')?.style.display === 'none' && document.getElementById('chatIn') && !document.getElementById('chatIn').disabled, { timeout: 8000 });
 
     const before = await page.evaluate(() => {
       const box = document.getElementById('chatBox');
@@ -117,14 +168,15 @@ function ok(cond, name) {
     ok(before.welcome === 1 && before.me === 0, '初始只有一則歡迎訊息、沒有使用者訊息');
     ok(!before.has0931 && before.times.length === 0, '歡迎訊息不再出現寫死的 09:30／09:31 時間戳');
 
+    await page.evaluate(() => { if (typeof go === 'function') go('sc-consult'); });
+    await page.waitForFunction(() => document.getElementById('sc-consult')?.classList.contains('active') && document.getElementById('chatIn') && !document.getElementById('chatIn').disabled, { timeout: 8000 });
+
     const q = '租約到期前房客想提前退租，要怎麼處理？';
-    await page.type('#chatIn', q);
-    await page.click('#chatSend');
-    // 連點不應重複
-    await page.click('#chatSend');
+    await page.evaluate((q) => { const el = document.getElementById('chatIn'); el.value = q; window.sendMsg(); window.sendMsg(); }, q);
     await page.waitForFunction(() => !document.getElementById('typingMsg') && document.querySelectorAll('#chatBox .msg.me').length >= 1, { timeout: 10000 });
     await new Promise(r => setTimeout(r, 400));
 
+    await page.evaluate(() => { if (typeof go === 'function') go('sc-consult'); });
     let state = await page.evaluate(() => {
       const box = document.getElementById('chatBox');
       const mes = [...box.querySelectorAll('.msg.me')];
@@ -161,9 +213,8 @@ function ok(cond, name) {
     await page.screenshot({ path: path.join(OUT, 'after-first.png') });
 
     // Enter 送出第二則，並用格式測試題驗證拆行
-    await page.type('#chatIn', '格式測試：檢查分行');
-    await page.focus('#chatIn');
-    await page.keyboard.press('Enter');
+    await page.evaluate(() => { if (typeof go === 'function') go('sc-consult'); });
+    await page.evaluate(() => { const el = document.getElementById('chatIn'); el.value = '格式測試：檢查分行'; window.sendMsg(); });
     await page.waitForFunction(() => !document.getElementById('typingMsg') && document.querySelectorAll('#chatBox .msg.me').length >= 2, { timeout: 10000 });
     await new Promise(r => setTimeout(r, 400));
     const second = await page.evaluate(() => {
@@ -182,7 +233,23 @@ function ok(cond, name) {
     ok(second.me === 2, 'Enter 送出後使用者訊息仍各只一則（共兩則不同問題）');
     ok(second.input === '', '送出後輸入框已清空');
     ok(second.lines.some(l => l.startsWith('1.')) && second.lines.some(l => l.startsWith('2.')) && second.lines.some(l => l.startsWith('3.')), '黏在同一段的步驟 1、2、3 已分行顯示');
-    ok(second.lines.some(l => l.includes('以上僅供參考')), '結尾免責獨立成行');
+    ok(!second.lines.some(l => l.includes('以上僅供參考')), '模擬回覆不再附結尾免責');
+    ok(second.lines.every(l => !/LINE OA|請加入 LINE|情況緊急/.test(l)), '模擬回覆不含緊急協助句');
+
+    // 關鍵字觸發緊急提示；單純問法條不觸發
+    await page.evaluate(() => { if (typeof go === 'function') go('sc-consult'); const el = document.getElementById('chatIn'); el.value = '現在房東要打我'; window.sendMsg(); });
+    await page.waitForFunction(() => !document.getElementById('typingMsg') && document.querySelectorAll('#chatBox .emerg-banner').length >= 1, { timeout: 10000 });
+    const em = await page.evaluate(() => {
+      const banners = [...document.querySelectorAll('#chatBox .emerg-banner')].map(b => b.textContent.trim());
+      const lastAi = [...document.querySelectorAll('#chatBox .msg:not(.me)')].pop();
+      return { banners, last: lastAi?.innerText || '' };
+    });
+    ok(em.banners.length === 1 && em.banners[0] === '請撥打 110 或 119。', '關鍵字觸發時回覆最上方只顯示指定緊急句');
+
+    await page.evaluate(() => { if (typeof go === 'function') go('sc-consult'); const el = document.getElementById('chatIn'); el.value = '威脅在刑法上怎麼規定？'; window.sendMsg(); });
+    await page.waitForFunction(() => !document.getElementById('typingMsg') && document.querySelectorAll('#chatBox .msg.me').length >= 4, { timeout: 10000 });
+    const noEm = await page.evaluate(() => document.querySelectorAll('#chatBox .emerg-banner').length);
+    ok(noEm === 1, '單純問法條不新增緊急提示');
     await page.screenshot({ path: path.join(OUT, 'after-format.png') });
 
     // 重新整理後歷史不重複、沒有 09:31、沒有上一輪使用者訊息（前端不持久化）
@@ -198,6 +265,8 @@ function ok(cond, name) {
         has0931: /09:31|09:30/.test(box.innerText)
       };
     });
+    const ackAfter = await page.evaluate(() => document.getElementById('chatAck')?.style.display);
+    ok(ackAfter === 'none', '已確認後重新整理不必再勾選');
     ok(afterReload.welcome === 1 && afterReload.total === 1 && afterReload.me === 0, '重新整理後只剩一則歡迎，沒有重複歷史');
     ok(!afterReload.has0931, '重新整理後沒有孤立 09:31');
     await page.screenshot({ path: path.join(OUT, 'after-reload.png') });

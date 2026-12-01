@@ -1,0 +1,20 @@
+{
+  "version": "afa-draft-2026-12-01",
+  "termsVersion": "v0.3",
+  "privacyVersion": "v0.2",
+  "_note": "阿法 B 版清單與條款 v0.3／隱私權政策 v0.2（內部草稿，待育誠最終看過）。勾選文字版本見 version；正文見 content/legal/。自我傷害類觸發文字見 emergencyAlertSelfHarm，其餘類別見 emergencyAlert。諮詢頁常駐行不含 1925。",
+  "ackCheckbox": "我已閱讀並同意《服務條款》與《隱私權政策》，了解本服務由 AI 提供租賃相關的一般法律資訊，不是律師意見，也不成立委任關係；內容可能有誤或已過時，重要事項我會洽詢執業律師。",
+  "ackPrompt": "第一次使用線上諮詢前，請勾選確認下列說明。未勾選前無法送出問題。",
+  "ackButton": "確認並開始諮詢",
+  "ackRequired": "請先閱讀並勾選確認後再送出問題",
+  "standingDisclaimer": "AI 提供一般法律資訊，不是律師意見，內容可能有誤或已過時，重要事項請洽執業律師。",
+  "emergencyStanding": "如有人身安全危險，請撥打 110 或 119。",
+  "emergencyAlert": "請撥打 110 或 119。",
+  "aiErrorSuffix": "如有人身安全危險，請撥打 110 或 119。",
+  "referral": "建議洽詢執業律師",
+  "termsUrl": "/terms.html",
+  "privacyUrl": "/privacy.html",
+  "termsLabel": "服務條款",
+  "privacyLabel": "隱私權政策",
+  "emergencyAlertSelfHarm": "請撥打 110 或 119。如果心裡很難受，也可以撥 1925（依舊愛我）安心專線，24 小時免費。"
+}

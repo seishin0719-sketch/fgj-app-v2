@@ -34,7 +34,9 @@ test('system_instruction 使用正確欄位並含精簡規則', withFakeFetch(as
   assert.match(sys, /不自我介紹、不寒暄/);
   assert.match(sys, /第一句直接給結論/);
   assert.match(sys, /約 200 字以內/);
-  assert.match(sys, /LINE OA/);
+  assert.doesNotMatch(sys, /結尾只留一句短免責/);
+  assert.doesNotMatch(sys, /以上僅供參考，不保證結果/);
+  assert.doesNotMatch(sys, /請用戶加入 LINE OA/);
   assert.match(sys, /不提供絕對保證/);
   assert.strictEqual(b.generationConfig.maxOutputTokens, 800);
 }));
@@ -52,6 +54,8 @@ test('最後一則 user 訊息帶精簡前綴，且只加在最後一則', withF
   assert.ok(c[2].parts[0].text.startsWith(ai.CONCISE_PREFIX));
   assert.ok(c[2].parts[0].text.endsWith('房客欠租兩個月，房東可以怎麼處理？'));
   assert.match(c[2].parts[0].text, /不自我介紹、不寒暄；第一句直接給結論/);
+  assert.doesNotMatch(ai.CONCISE_PREFIX, /以上僅供參考，不保證結果/);
+  assert.doesNotMatch(ai.CONCISE_PREFIX, /LINE OA/);
 }));
 
 test('歷史中的自我介紹開場白被移除，對話以 user 開頭', withFakeFetch(async (calls) => {
@@ -95,3 +99,12 @@ test('AI_FORCE_MOCK=1 時不呼叫上游並回 mock', async () => {
     if (realMock === undefined) delete process.env.AI_FORCE_MOCK; else process.env.AI_FORCE_MOCK = realMock;
   }
 });
+
+test('緊急時使用安全限制前綴，且不含免責或 LINE 引導', withFakeFetch(async (calls) => {
+  await ai.chat([{ role: 'user', text: '現在房東要打我' }], { emergency: true });
+  const text = calls[0].body.contents[0].parts[0].text;
+  assert.ok(text.startsWith(ai.EMERGENCY_PREFIX));
+  assert.match(text, /不要教導或建議自行處理衝突/);
+  assert.doesNotMatch(text, /以上僅供參考，不保證結果/);
+  assert.doesNotMatch(text, /LINE OA/);
+}));

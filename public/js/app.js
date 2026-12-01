@@ -1220,17 +1220,22 @@ function removeTyping(){
   if(t)t.remove();
 }
 
-function addAIReply(text){
+function addAIReply(text, opts){
   const box=document.getElementById('chatBox');
+  const em = opts && opts.emergency;
+  const emText = (opts && opts.emergencyText) || '請撥打 110 或 119。';
+  const safe = (typeof escapeHtml==='function'?escapeHtml(emText):emText).replace(/<br>/g,'');
+  const linked = safe.replace(/110/g,'<a href="tel:110">110</a>').replace(/119/g,'<a href="tel:119">119</a>').replace(/1925/g,'<a href="tel:1925">1925</a>');
+  const banner = em ? '<div class="emerg-banner">'+linked+'</div>' : '';
   box.insertAdjacentHTML('beforeend',
-    '<div class="msg"><div class="av">AI</div><div class="body"><div class="bub">'+escapeHtml(text)+'</div><div class="tm">'+nowTime()+'</div></div></div>');
+    '<div class="msg"><div class="av">AI</div><div class="body">'+banner+'<div class="bub">'+escapeHtml(text)+'</div><div class="tm">'+nowTime()+'</div></div></div>');
   const last=box.querySelector('.msg:last-child');
   const user=box.querySelectorAll('.msg.me');
   scrollChatTo(user.length?user[user.length-1]:last);
 }
 
 function addDegradedReply(){
-  addAIReply('⚠️ 目前 AI 連線較忙，請稍後再試。\n若情況緊急，請加入 LINE OA（https://lin.ee/TMsTOY1）由專人即時協助。');
+  addAIReply('⚠️ 目前 AI 連線較忙，請稍後再試。\n如有人身安全危險，請撥打 110 或 119。');
 }
 
 /* v2：sendMsg() 改由 /js/bridge.js 提供 */
@@ -1389,21 +1394,21 @@ function openCourse(id){
 /*==================== 緊急服務 ====================*/
 const SOS=[
  {i:'⚖️',n:'律師諮詢',t24:true,fee:'鑽石會員免費／一般 $1,500 次',
-  d:'租屋糾紛即時法律諮詢，由合作律師線上或電話回覆，協助判斷處理方向與蒐證重點。',p:'0800-123-456 #1'},
+  d:'租屋糾紛即時法律諮詢，由合作律師線上或電話回覆，協助判斷處理方向與蒐證重點。'},
  {i:'🔑',n:'鎖匠開鎖',t24:true,fee:'$800 起（視鎖型）',
-  d:'房客反鎖、鑰匙遺失、門鎖故障。到場前請備妥房屋所有權證明與身分證件。',p:'0800-123-456 #2'},
+  d:'房客反鎖、鑰匙遺失、門鎖故障。到場前請備妥房屋所有權證明與身分證件。'},
  {i:'🔧',n:'水電維修',t24:true,fee:'$500 起（夜間加成）',
-  d:'漏水、跳電、馬桶阻塞、熱水器故障等緊急水電問題，30 分鐘內派工。',p:'0800-123-456 #3'},
+  d:'漏水、跳電、馬桶阻塞、熱水器故障等緊急水電問題，30 分鐘內派工。'},
  {i:'💧',n:'抓漏防水',t24:false,fee:'檢測 $1,500 起',
-  d:'專業儀器檢測漏水源頭並出具報告，作為責任歸屬與訴訟舉證之依據。',p:'0800-123-456 #4'},
+  d:'專業儀器檢測漏水源頭並出具報告，作為責任歸屬與訴訟舉證之依據。'},
  {i:'🧹',n:'清潔搬運',t24:false,fee:'$2,000 起',
-  d:'退租後房屋清潔、廢棄物清運、遺留物搬遷保管服務，含拍照存證。',p:'0800-123-456 #5'},
+  d:'退租後房屋清潔、廢棄物清運、遺留物搬遷保管服務，含拍照存證。'},
  {i:'🐜',n:'除蟲消毒',t24:false,fee:'$1,200 起',
-  d:'蛀蟲、蟑螂、鼠患等防治處理，退租前後的環境清消。',p:'0800-123-456 #6'},
+  d:'蛀蟲、蟑螂、鼠患等防治處理，退租前後的環境清消。'},
  {i:'❄️',n:'家電維修',t24:false,fee:'$600 起',
-  d:'冷氣、洗衣機、冰箱等附屬設備維修，協助釐清自然耗損或人為損壞。',p:'0800-123-456 #7'},
+  d:'冷氣、洗衣機、冰箱等附屬設備維修，協助釐清自然耗損或人為損壞。'},
  {i:'🔥',n:'瓦斯安全',t24:true,fee:'檢測 $800 起',
-  d:'瓦斯外洩、熱水器一氧化碳疑慮，緊急安檢與設備更換。疑似外洩請先撥 119。',p:'0800-123-456 #8'}
+  d:'瓦斯外洩、熱水器一氧化碳疑慮，緊急安檢與設備更換。疑似外洩請先撥 119。'}
 ];
 const CONTACTS=[
  {i:'⚖️',n:'張律師（我的法務顧問）',p:'02-1234-5678'},
@@ -1442,22 +1447,25 @@ function openSos(i){
     </div>
     <div style="font-size:12.5px;line-height:1.8;color:var(--text);background:var(--violet-pale);
       padding:13px;border-radius:11px;margin-bottom:13px">${s.d}</div>
-    <div class="calc-row"><span class="cl">參考費用</span><span class="cv">${s.fee}</span></div>
-    <div class="calc-row" style="margin-bottom:15px"><span class="cl">服務專線</span><span class="cv">${s.p}</span></div>
-    <button class="btn btn-gold" onclick="callSos('${s.n}','${s.p}')">📞 立即撥打</button>
+    <div class="calc-row" style="margin-bottom:15px"><span class="cl">參考費用</span><span class="cv">${s.fee}</span></div>
+    <div style="font-size:12.5px;line-height:1.7;color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;padding:11px 13px;border-radius:11px;margin-bottom:13px;font-weight:700">如有人身安全危險，請撥打 110 或 119。</div>
+    <a class="btn btn-gold" href="tel:110" style="display:block;text-align:center;text-decoration:none">撥打 110</a>
+    <a class="btn btn-outline" href="tel:119" style="margin-top:9px;display:block;text-align:center;text-decoration:none">撥打 119</a>
     <button class="btn btn-outline" style="margin-top:9px" onclick="toast('已送出叫修申請，專人將回電')">📋 線上填單叫修</button>
     ${LEVEL==='free'?`<div class="hint">💡 金牌以上會員享叫修免服務費與優先派工。</div>`:''}
   `);
 }
 function callSos(n,p){
+  const tel=/^(110|119|1999)$/.test(String(p||'')) ? p : '';
   openModal('撥號中',`
     <div style="text-align:center;padding:18px 0">
       <div style="font-size:48px">📞</div>
       <div style="font-size:16px;font-weight:800;color:var(--violet-deep);margin-top:12px">${n}</div>
       <div style="font-size:26px;font-weight:800;color:var(--violet);margin-top:9px;letter-spacing:1px">${p}</div>
       <div style="font-size:11.5px;color:var(--text-sub);margin-top:13px;line-height:1.7">
-        實際 App 將直接撥號。請確認服務費用與到場時間後再叫修。</div>
-      <button class="btn" style="margin-top:18px" onclick="closeModal()">結束通話</button>
+        ${tel?'如有人身安全危險，請撥打 110 或 119。':'請確認服務對象後再撥號。'}</div>
+      ${tel?`<a class="btn btn-gold" href="tel:${tel}" style="margin-top:18px;display:block;text-decoration:none">撥打 ${tel}</a>`:''}
+      <button class="btn${tel?' btn-outline':''}" style="margin-top:9px" onclick="closeModal()">關閉</button>
     </div>`);
 }
 
