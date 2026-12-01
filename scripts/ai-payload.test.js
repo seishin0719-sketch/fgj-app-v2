@@ -7,17 +7,19 @@ const ai = require('../lib/ai');
 
 function withFakeFetch(fn) {
   return async () => {
-    const realFetch = global.fetch, realKey = process.env.GEMINI_API_KEY;
+    const realFetch = global.fetch, realKey = process.env.GEMINI_API_KEY, realMock = process.env.AI_FORCE_MOCK;
     const calls = [];
     global.fetch = async (url, opts) => {
       calls.push({ url: String(url), body: JSON.parse(opts.body) });
       return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '結論：可依法催告後終止租約。' }] } }] }) };
     };
     process.env.GEMINI_API_KEY = 'unit-test-dummy'; // 假值，fetch 已被攔截，不會送出
+    delete process.env.AI_FORCE_MOCK;
     try { await fn(calls); }
     finally {
       global.fetch = realFetch;
       if (realKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = realKey;
+      if (realMock === undefined) delete process.env.AI_FORCE_MOCK; else process.env.AI_FORCE_MOCK = realMock;
     }
   };
 }
@@ -73,4 +75,23 @@ test('沒有金鑰時走模擬回覆，不呼叫 fetch', async () => {
     const r = await ai.chat([{ role: 'user', text: '測試' }]);
     assert.strictEqual(r.mode, 'mock'); assert.strictEqual(called, false);
   } finally { global.fetch = realFetch; if (realKey !== undefined) process.env.GEMINI_API_KEY = realKey; }
+});
+
+test('AI_FORCE_MOCK=1 時不呼叫上游並回 mock', async () => {
+  const realFetch = global.fetch, realKey = process.env.GEMINI_API_KEY, realMock = process.env.AI_FORCE_MOCK;
+  let called = false;
+  global.fetch = async () => { called = true; throw new Error('should not fetch'); };
+  process.env.GEMINI_API_KEY = 'unit-test-dummy';
+  process.env.AI_FORCE_MOCK = '1';
+  try {
+    const r = await ai.chat([{ role: 'user', text: '格式測試：檢查分行' }]);
+    assert.strictEqual(r.mode, 'mock');
+    assert.equal(called, false);
+    assert.match(r.reply, /僅供檢查版面/);
+    assert.match(r.reply, /1\. 先確認/);
+  } finally {
+    global.fetch = realFetch;
+    if (realKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = realKey;
+    if (realMock === undefined) delete process.env.AI_FORCE_MOCK; else process.env.AI_FORCE_MOCK = realMock;
+  }
 });

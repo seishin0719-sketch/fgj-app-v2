@@ -116,12 +116,19 @@
   };
 
   // ---------- AI 諮詢（經伺服器代理） ----------
+  let sending = false;
   window.sendMsg = async function () {
-    const el = $('chatIn'); const txt = el.value.trim(); if (!txt) return;
+    const el = $('chatIn'); const btn = $('chatSend');
+    const txt = el && el.value.trim();
+    if (!txt || sending) return;
+    sending = true;
+    if (btn) btn.disabled = true;
     const box = $('chatBox');
-    box.insertAdjacentHTML('beforeend', '<div class="msg me"><div class="av">我</div><div><div class="bub">' + escapeHtml(txt) + '</div><div class="tm">' + nowTime() + '</div></div></div>');
-    el.value = ''; box.scrollTop = box.scrollHeight;
-    if (!ME) { addAIReply('請先登入會員後再使用線上諮詢。'); return; }
+    box.insertAdjacentHTML('beforeend', '<div class="msg me"><div class="av">我</div><div class="body"><div class="bub">' + escapeHtml(txt) + '</div><div class="tm">' + nowTime() + '</div></div></div>');
+    el.value = '';
+    const users = box.querySelectorAll('.msg.me');
+    scrollChatTo(users[users.length - 1]);
+    if (!ME) { addAIReply('請先登入會員後再使用線上諮詢。'); sending = false; if (btn) btn.disabled = false; return; }
     aiHistory.push({ role: 'user', text: txt.slice(0, 2000) });
     addTyping();
     try {
@@ -131,8 +138,20 @@
     } catch (e) {
       removeTyping(); aiHistory.pop();
       addAIReply('⚠️ ' + e.message + (e.status >= 500 ? '\n若情況緊急，請加入 LINE OA（https://lin.ee/TMsTOY1）由專人協助。' : ''));
+    } finally {
+      sending = false;
+      if (btn) btn.disabled = false;
+      if (el) el.focus();
     }
   };
+  const chatIn = $('chatIn');
+  if (chatIn) {
+    chatIn.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.repeat) return;
+      e.preventDefault();
+      window.sendMsg();
+    });
+  }
 
   // ---------- 鑽石預約 ----------
   window.submitBooking = async function () {

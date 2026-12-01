@@ -1193,20 +1193,25 @@ function openMember(){
 let chatHistory=[];
 /* v2：AI 金鑰與系統提示已移到伺服器端（/api/ai/chat），前端不再持有任何金鑰。 */
 
-function escapeHtml(s){
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/\n/g,'<br>');
-}
+/* escapeHtml / formatChatText 由 /js/chat-format.js 提供 */
 
 function nowTime(){
   const d=new Date();
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
 
+function scrollChatTo(el){
+  const box=document.getElementById('chatBox');
+  if(!box)return;
+  if(!el){box.scrollTop=box.scrollHeight;return;}
+  const top=el.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+  box.scrollTop=Math.max(0,top-6);
+}
+
 function addTyping(){
   const box=document.getElementById('chatBox');
   box.insertAdjacentHTML('beforeend',
-    '<div class="msg" id="typingMsg"><div class="av">AI</div><div><div class="bub typing-indicator"><span class="typing-dots"></span><span class="typing-dots"></span><span class="typing-dots"></span>&nbsp;AI 正在思考...</div></div></div>');
+    '<div class="msg" id="typingMsg"><div class="av">AI</div><div class="body"><div class="bub typing-indicator"><span class="typing-dots"></span><span class="typing-dots"></span><span class="typing-dots"></span>&nbsp;AI 正在思考...</div></div></div>');
   box.scrollTop=box.scrollHeight;
 }
 
@@ -1218,12 +1223,14 @@ function removeTyping(){
 function addAIReply(text){
   const box=document.getElementById('chatBox');
   box.insertAdjacentHTML('beforeend',
-    '<div class="msg"><div class="av">AI</div><div><div class="bub">'+escapeHtml(text)+'</div><div class="tm">'+nowTime()+'</div></div></div>');
-  box.scrollTop=box.scrollHeight;
+    '<div class="msg"><div class="av">AI</div><div class="body"><div class="bub">'+escapeHtml(text)+'</div><div class="tm">'+nowTime()+'</div></div></div>');
+  const last=box.querySelector('.msg:last-child');
+  const user=box.querySelectorAll('.msg.me');
+  scrollChatTo(user.length?user[user.length-1]:last);
 }
 
 function addDegradedReply(){
-  addAIReply('⚠️ 目前 AI 連線較忙，請稍後再試。\\n若情況緊急，請加入 LINE OA（https://lin.ee/TMsTOY1）由專人即時協助。');
+  addAIReply('⚠️ 目前 AI 連線較忙，請稍後再試。\n若情況緊急，請加入 LINE OA（https://lin.ee/TMsTOY1）由專人即時協助。');
 }
 
 /* v2：sendMsg() 改由 /js/bridge.js 提供 */
@@ -1456,4 +1463,4 @@ function callSos(n,p){
 
 /*==================== 初始化 ====================*/
 renderIssues();renderLaws();renderRes();renderTpl();renderProps();calcTax();renderSchool();renderSos();refreshConsult();
-document.getElementById('chatIn')?.addEventListener('keydown',e=>{if(e.key==='Enter')sendMsg()});
+/* v2：Enter 送出改由 /js/bridge.js 綁定，避免重複監聽 */
