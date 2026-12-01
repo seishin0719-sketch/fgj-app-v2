@@ -1267,6 +1267,7 @@ function openMember(){
     </div>
     <button class="btn btn-gold" onclick="closeModal();toast('方案已選定，導向金流付款（展示）')">確認升級並付款</button>
     <div class="hint">※ 付款完成後立即開通。價格以本頁顯示為準（來源：/api/config）；尚未載入時會顯示「價格未定」，請稍後再試。</div>
+    <div class="hint" id="refundNote">退款規則見<a href="/terms.html#art-7" target="_blank" rel="noopener" style="color:var(--violet);font-weight:700">服務條款第 7 條</a>。</div>
   `);
 }
 

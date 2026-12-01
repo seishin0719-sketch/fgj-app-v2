@@ -151,7 +151,8 @@
         <option value="yearly" ${selCycle === 'yearly' ? 'selected' : ''}>年繳</option>
       </select>
       <button class="btn btn-gold" onclick="fgjCheckout()">確認升級並付款</button>
-      <div class="hint">※ 付款完成並經金流通知確認後才會開通。價格以本頁顯示為準。</div>`);
+      <div class="hint">※ 付款完成並經金流通知確認後才會開通。價格以本頁顯示為準。</div>
+      <div class="hint" id="refundNote">退款規則見<a href="/terms.html#art-7" target="_blank" rel="noopener" style="color:var(--violet);font-weight:700">服務條款第 7 條</a>。</div>`);
   };
   window.fgjSelPlan = function (k) { selPlan = k; openMember(); };
   window.fgjSelCycle = function (c) { selCycle = c; };
