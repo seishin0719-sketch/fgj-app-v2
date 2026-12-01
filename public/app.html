@@ -758,18 +758,15 @@ a.legal-link{color:inherit;text-decoration:underline}
     <div class="screen" id="sc-prop">
       <div class="sub-bar"><span class="bk" onclick="go('sc-home')">‹</span><span class="st">物件與房客管理</span></div>
       <div style="padding:0 14px 14px">
+        <div class="hint" id="propDemoHint" style="display:none;margin:14px 0 0"></div>
         <div class="stat-grid" style="margin:14px 0">
-          <div class="stat v"><div class="sv">6</div><div class="sl">在租物件</div></div>
-          <div class="stat g"><div class="sv">$182K</div><div class="sl">本月租金收入</div></div>
+          <div class="stat v"><div class="sv" id="propCount">—</div><div class="sl">在租物件</div></div>
+          <div class="stat g"><div class="sv" id="propRent">—</div><div class="sl">本月租金收入</div></div>
         </div>
         <div class="sec-title"><span class="bar"></span>🏢 我的物件</div>
         <div class="card" style="margin-top:0" id="propList"></div>
         <div class="sec-title"><span class="bar"></span>🔔 近期提醒</div>
-        <div class="card" style="margin-top:0">
-          <div class="list-item"><div class="li-ico">📅</div><div class="li-c"><div class="lt">忠孝東路 3F 租約到期</div><div class="ld">剩 28 天 │ 房客：陳OO │ 建議寄發續約通知</div></div><span class="tag tag-gold">待處理</span></div>
-          <div class="list-item"><div class="li-ico">💰</div><div class="li-c"><div class="lt">南京東路 5F 租金未繳</div><div class="ld">逾期 12 天 │ 金額 $28,000 │ 建議寄發催繳函</div></div><span class="tag tag-lock">逾期</span></div>
-          <div class="list-item"><div class="li-ico">🔧</div><div class="li-c"><div class="lt">信義路 2F 熱水器報修</div><div class="ld">房客申請 │ 待派工 │ 已受理 2 天</div></div><span class="tag tag-violet">處理中</span></div>
-        </div>
+        <div class="card" style="margin-top:0" id="propReminders"></div>
         <div class="sec-title"><span class="bar"></span>🔔 自動推播提醒設定</div>
         <div class="card" style="margin-top:0">
           <div class="set-row">
