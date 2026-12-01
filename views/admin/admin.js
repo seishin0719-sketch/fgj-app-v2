@@ -62,6 +62,20 @@
           <td><button class="btn btn-o btn-s" data-act="bedit" data-i="${i}">處理</button></td></tr>`).join('') || '<tr><td colspan="9">尚無預約</td></tr>'}
         </tbody></table></div>`;
     },
+    async reports() {
+      const d = await api('GET', '/daily-reports'); window.__rp = d.reports;
+      const ST = { draft: '草稿', published: '已發布' };
+      const CAT = { '新聞': '新聞', '政策變動': '政策變動', '熱門討論': '熱門討論' };
+      return `<div class="cd"><div class="row" style="margin:0 0 12px"><button class="btn btn-p" data-act="rpnew">＋ 新增日報</button></div>
+        <div class="note">前台只顯示「已發布」的日報。請先確認來源網址為完整 http(s) 原文連結，並自行把握內容正確性與引用規範後再按發布。刪除後無法復原。</div>
+        <table><thead><tr><th>類別</th><th>標題</th><th>來源</th><th>發布時間（台北）</th><th>狀態</th><th>熱門</th><th></th></tr></thead><tbody>
+        ${d.reports.map((a, i) => `<tr><td>${esc(CAT[a.category] || a.category)}</td><td>${esc(a.title)}</td><td>${esc(a.source_name)}</td><td>${a.published_at ? esc(tw(a.published_at)) : '—'}</td>
+          <td><span class="tg ${a.status === 'published' ? 'tg-ok' : ''}">${esc(ST[a.status] || a.status)}</span></td><td>${a.featured ? '是' : '—'}</td>
+          <td><button class="btn btn-o btn-s" data-act="rpedit" data-i="${i}">編輯</button>
+            ${a.status === 'published' ? `<button class="btn btn-o btn-s" data-act="rpunpub" data-id="${a.id}">下架</button>` : `<button class="btn btn-p btn-s" data-act="rppub" data-id="${a.id}">發布</button>`}
+            <button class="btn btn-d btn-s" data-act="rpdel" data-id="${a.id}">刪除</button></td></tr>`).join('') || '<tr><td colspan="7">尚無日報，請按「新增日報」開始寫第一則。</td></tr>'}
+        </tbody></table></div>`;
+    },
     async kb() {
       const d = await api('GET', '/kb'); window.__kb = d.articles;
       return `<div class="cd"><div class="row" style="margin:0 0 12px"><button class="btn btn-p" data-act="kbnew">＋ 新增條目</button></div>
@@ -96,7 +110,7 @@
         <div class="row"><button class="btn btn-p" data-act="pwchg">更新密碼</button></div></div>`;
     }
   };
-  const TITLES = { dashboard: '儀表板', members: '會員管理', orders: '訂單與付款', revenue: '營收報表', bookings: '鑽石預約管理', kb: '法律知識庫', templates: '範本管理', audit: '操作紀錄', settings: '設定與密碼' };
+  const TITLES = { dashboard: '儀表板', members: '會員管理', orders: '訂單與付款', revenue: '營收報表', bookings: '鑽石預約管理', reports: '每日報管理', kb: '法律知識庫', templates: '範本管理', audit: '操作紀錄', settings: '設定與密碼' };
   let cur = 'dashboard';
   async function show(sec) {
     cur = sec; $('title').textContent = TITLES[sec];
@@ -128,6 +142,31 @@
       <label>可使用等級</label>${tierSel('f-tier', t.min_tier)}<label><input type="checkbox" id="f-pub" style="width:auto" ${t.published ? 'checked' : ''}> 上架</label>
       <div class="row"><button class="btn btn-p" data-act="tpsave" data-id="${t.id || ''}">儲存</button><button class="btn btn-o" data-act="close">取消</button></div><div class="err" id="f-err"></div>`);
   }
+  function rpLocal(s) {
+    if (!s) return '';
+    const d = new Date(String(s).replace(' ', 'T') + 'Z');
+    if (isNaN(d.getTime())) return '';
+    const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+    return fmt.replace(' ', 'T');
+  }
+  function rpForm(a) {
+    a = a || { title: '', summary: '', body: '', source_name: '', source_url: '', category: '新聞', published_at: '', featured: 0, status: 'draft' };
+    const cats = ['新聞', '政策變動', '熱門討論'].map(c => `<option value="${c}" ${c === a.category ? 'selected' : ''}>${c}</option>`).join('');
+    modal(`<h3>${a.id ? '編輯' : '新增'}每日報</h3>
+      <label>標題</label><input id="f-title" maxlength="160" value="${esc(a.title)}">
+      <label>類別</label><select id="f-cat">${cats}</select>
+      <label>來源名稱</label><input id="f-src" maxlength="80" value="${esc(a.source_name || '')}">
+      <label>原文完整網址（必填，須 http 或 https）</label><input id="f-url" maxlength="500" value="${esc(a.source_url || '')}" placeholder="https://">
+      <label>摘要（選填）</label><textarea id="f-sum" maxlength="500" style="min-height:70px">${esc(a.summary || '')}</textarea>
+      <label>內文</label><textarea id="f-body" maxlength="20000">${esc(a.body || '')}</textarea>
+      <label>發布時間（台北，可留空；按發布時若未填會用當下時間）</label><input type="datetime-local" id="f-pubat" value="${esc(rpLocal(a.published_at))}">
+      <label><input type="checkbox" id="f-feat" style="width:auto" ${a.featured ? 'checked' : ''}> 標為熱門</label>
+      <div class="row">
+        <button class="btn btn-o" data-act="rpsave" data-id="${a.id || ''}" data-status="draft">儲存草稿</button>
+        <button class="btn btn-p" data-act="rpsave" data-id="${a.id || ''}" data-status="published">儲存並發布</button>
+        <button class="btn btn-o" data-act="close">取消</button>
+      </div><div class="err" id="f-err"></div>`);
+  }
   async function guarded(fn) { try { await fn(); } catch (e) { const el = $('f-err'); if (el && $('mo').classList.contains('show')) el.textContent = e.message; else flash(e.message); } }
 
   document.addEventListener('click', e => {
@@ -158,6 +197,14 @@
       tpsave: async () => { const body = { category: $('f-cat').value, name: $('f-name').value, description: $('f-desc').value, fields: $('f-fields').value, body: $('f-body').value, min_tier: $('f-tier').value, published: $('f-pub').checked };
         await api(id ? 'PUT' : 'POST', id ? `/templates/${id}` : '/templates', body); closeModal(); show('templates'); },
       tpdel: async () => { if (!confirm('確定刪除？')) return; await api('DELETE', `/templates/${id}`); show('templates'); },
+      rpnew: () => rpForm(), rpedit: () => rpForm(window.__rp[i]),
+      rpsave: async () => {
+        const body = { title: $('f-title').value, category: $('f-cat').value, source_name: $('f-src').value, source_url: $('f-url').value, summary: $('f-sum').value, body: $('f-body').value, published_at: $('f-pubat').value || null, featured: $('f-feat').checked, status: b.dataset.status || 'draft' };
+        await api(id ? 'PUT' : 'POST', id ? `/daily-reports/${id}` : '/daily-reports', body); closeModal(); show('reports');
+      },
+      rppub: async () => { if (!confirm('確定發布這則日報？發布後前台會立即顯示。')) return; await api('POST', `/daily-reports/${id}/publish`); show('reports'); },
+      rpunpub: async () => { if (!confirm('確定下架這則日報？前台將不再顯示。')) return; await api('POST', `/daily-reports/${id}/unpublish`); show('reports'); },
+      rpdel: async () => { if (!confirm('確定刪除這則日報？刪除後無法復原。')) return; await api('DELETE', `/daily-reports/${id}`); show('reports'); },
       pwchg: async () => { await api('POST', '/password', { current: $('pw0').value, next: $('pw1').value }); $('pw0').value = $('pw1').value = ''; flash('密碼已更新'); }
     };
     if (A[a]) guarded(A[a]);

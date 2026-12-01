@@ -36,7 +36,7 @@
     if (ME && ME.tier !== 'free' && ME.tierExpiresAt && $('mePlanSub')) {
       $('mePlanSub').textContent = '目前：' + (CFG ? CFG.tiers[ME.tier].label : ME.tier) + '（到期：' + toTaipeiDate(ME.tierExpiresAt) + '）';
     }
-    loadKb(); loadServerTemplates(); loadMyBookings();
+    loadKb(); loadServerTemplates(); loadMyBookings(); loadDailyReports();
     syncChatAck();
   }
   function legalCopy() { return (CFG && CFG.legal) || {}; }
@@ -217,6 +217,24 @@
     } catch (_) {}
   }
   function fillSelect(id, list) { const s = $(id); if (s && list) s.innerHTML = list.map(v => `<option>${esc(v)}</option>`).join(''); }
+
+  // ---------- 每日報（前台只讀已發布） ----------
+  let dailyLimit = 20;
+  async function loadDailyReports(limit) {
+    if (limit) dailyLimit = limit;
+    try {
+      const r = await api('GET', '/api/daily-reports?limit=' + dailyLimit);
+      window.DAILY_REPORTS_ERROR = false;
+      window.DAILY_REPORTS_HAS_MORE = !!r.hasMore;
+      if (typeof window.renderDailyReports === 'function') window.renderDailyReports(r.reports || []);
+    } catch (_) {
+      window.DAILY_REPORTS_ERROR = true;
+      window.DAILY_REPORTS_HAS_MORE = false;
+      if (typeof window.renderDailyReports === 'function') window.renderDailyReports([]);
+    }
+  }
+  const dailyMore = $('dailyReportMore');
+  if (dailyMore) dailyMore.addEventListener('click', () => loadDailyReports(50));
 
   // ---------- 後台維護的知識庫與範本 ----------
   async function loadKb() {
