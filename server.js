@@ -519,7 +519,20 @@ admin.patch('/bookings/:id', wrap(async (req, res) => {
   const id = S.V.id(req.params.id);
   const status = S.V.oneOf(req.body?.status, ['pending', 'confirmed', 'done', 'cancelled'], '狀態');
   const note = S.V.str(req.body?.admin_note || '', { max: 1000, name: '備註' });
-  if (!db.prepare("UPDATE bookings SET status=?, admin_note=?, updated_at=datetime('now') WHERE id=?").run(status, note, id).changes) throw S.bad('找不到預約', 404);
+  const row = db.prepare('SELECT id,date,slot,status FROM bookings WHERE id=?').get(id);
+  if (!row) throw S.bad('找不到預約', 404);
+  if (status === 'confirmed') {
+    const clash = db.prepare("SELECT id FROM bookings WHERE date=? AND slot=? AND status='confirmed' AND id!=?").get(row.date, row.slot, id);
+    if (clash) throw S.bad('此時段已有另一筆已確認的預約，請改選其他時段或取消原預約後再確認', 409);
+  }
+  try {
+    if (!db.prepare("UPDATE bookings SET status=?, admin_note=?, updated_at=datetime('now') WHERE id=?").run(status, note, id).changes) throw S.bad('找不到預約', 404);
+  } catch (e) {
+    if (e && (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === 'SQLITE_CONSTRAINT' || /UNIQUE/i.test(String(e.message || '')))) {
+      throw S.bad('此時段已有另一筆已確認的預約，請改選其他時段或取消原預約後再確認', 409);
+    }
+    throw e;
+  }
   audit(req.user.id, 'booking.update', 'booking:' + id, status, req);
   res.json({ ok: true });
 }));

@@ -39,7 +39,36 @@ h = must_replace(h, '<button class="btn btn-gold" onclick="doLogin()">註冊並�
 h = must_replace(h, '<option>面對面諮詢（台北事務所）</option>', '<option>面對面諮詢（地點由合作事務所確認）</option>')
 h = must_replace(h, '<label class="fl">問題類別</label>\n            <select class="input">', '<label class="fl">問題類別</label>\n            <select class="input" id="bkCat">')
 h = must_replace(h, '<label class="fl">希望日期</label>\n            <input class="input" type="date">', '<label class="fl">希望日期</label>\n            <input class="input" type="date" id="bkDate">')
-h = must_replace(h, '<label class="fl">希望時段（每節 1 小時）</label>\n            <select class="input">', '<label class="fl">希望時段（每節 1 小時）</label>\n            <select class="input" id="bkSlot">')
+h = must_replace(h, '<label class="fl">希望時段（每節 1 小時）</label>\n            <select class="input">', '<label class="fl">希望時段（每節 30 分鐘）</label>\n            <select class="input" id="bkSlot">')
+h = must_replace(h, '''              <option>09:00 - 10:00</option>
+              <option>10:00 - 11:00</option>
+              <option>11:00 - 12:00</option>
+              <option>13:00 - 14:00</option>
+              <option>14:00 - 15:00</option>
+              <option>15:00 - 16:00</option>
+              <option>16:00 - 17:00</option>
+              <option>18:00 - 19:00</option>
+              <option>19:00 - 20:00</option>
+              <option>20:00 - 21:00</option>''', '''              <option>10:00-10:30</option>
+              <option>10:30-11:00</option>
+              <option>11:00-11:30</option>
+              <option>11:30-12:00</option>
+              <option>13:00-13:30</option>
+              <option>13:30-14:00</option>
+              <option>14:00-14:30</option>
+              <option>14:30-15:00</option>
+              <option>15:00-15:30</option>
+              <option>15:30-16:00</option>
+              <option>16:00-16:30</option>
+              <option>16:30-17:00</option>
+              <option>17:00-17:30</option>
+              <option>17:30-18:00</option>
+              <option>18:00-18:30</option>
+              <option>18:30-19:00</option>
+              <option>19:00-19:30</option>
+              <option>19:30-20:00</option>
+              <option>20:00-20:30</option>
+              <option>20:30-21:00</option>''')
 h = must_replace(h, '<textarea class="input" rows="3" placeholder="簡述您的狀況，律師將事先了解"></textarea>', '<textarea class="input" rows="3" id="bkSummary" maxlength="1000" placeholder="簡述您的狀況，律師將事先了解"></textarea>')
 h = must_replace(h, 'onclick="toast(\'預約申請已送出，將由專人聯繫確認 ✓\')">送出預約申請</button>', 'onclick="submitBooking()">送出預約申請</button>\n            <div id="myBookings" style="margin-top:12px"></div>')
 h = re.sub(r'<div class="ld">[^<]*│ 09\d\d-\d{3}-\d{3}</div>', '<div class="ld" id="meAcc">尚未登入</div>', h, count=1)
