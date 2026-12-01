@@ -171,6 +171,9 @@ label.fl{display:block;font-size:12px;font-weight:700;color:var(--violet-deep);m
 .news-c .nm .src{color:var(--violet);font-weight:600}
 .news-hot{display:inline-block;padding:1px 6px;border-radius:4px;font-size:9px;
   background:rgba(220,38,38,.1);color:var(--danger);font-weight:700}
+.news-empty{text-align:center;padding:22px 12px;color:var(--text-sub);font-size:13px;line-height:1.7}
+#dailyReportList .news-item:last-child{border-bottom:none}
+#dailyReportList .news-item{cursor:pointer}
 /* ========== 摺疊情境卡 ========== */
 .acc{border:1px solid var(--violet-border);border-radius:13px;margin-bottom:10px;
   overflow:hidden;background:var(--white)}
@@ -566,45 +569,11 @@ a.legal-link{color:inherit;text-decoration:underline}
       </div>
 
       <!-- 每日報 -->
-      <div class="sec-title"><span class="bar"></span>📰 每日報 — 包租代管新知<span class="more" onclick="toast('載入更多新聞')">更多 ›</span></div>
+      <div class="sec-title"><span class="bar"></span>📰 每日報 — 包租代管新知<span class="more" id="dailyReportMore" style="display:none">更多 ›</span></div>
       <div class="card" style="margin-top:0">
-        <div class="news-item" onclick="openNews(0)">
-          <div class="news-pic">🏠</div>
-          <div class="news-c">
-            <div class="nt">包租代管租金補貼加碼，房東稅賦減免方案一次看懂</div>
-            <div class="nm"><span class="news-hot">熱門</span><span class="src">內政部不動產資訊平台</span><span>今日 08:30</span></div>
-          </div>
-        </div>
-        <div class="news-item" onclick="openNews(1)">
-          <div class="news-pic">⚖️</div>
-          <div class="news-c">
-            <div class="nt">租賃專法新制上路：押金上限、租金漲幅與修繕責任重點整理</div>
-            <div class="nm"><span class="src">全國法規資料庫</span><span>今日 07:15</span></div>
-          </div>
-        </div>
-        <div class="news-item" onclick="openNews(2)">
-          <div class="news-pic">📉</div>
-          <div class="news-c">
-            <div class="nt">惡房客防範指南：簽約前徵信與契約條款設計 5 大重點</div>
-            <div class="nm"><span class="src">房管家法務專欄</span><span>昨日 18:40</span></div>
-          </div>
-        </div>
-        <div class="news-item" onclick="openNews(3)">
-          <div class="news-pic">🧾</div>
-          <div class="news-c">
-            <div class="nt">包租 vs 代管稅務差異：營業稅、所得稅與扣繳憑單申報實務</div>
-            <div class="nm"><span class="src">財政部稅務入口網</span><span>昨日 15:20</span></div>
-          </div>
-        </div>
-        <div class="news-item" onclick="openNews(4)">
-          <div class="news-pic">🔨</div>
-          <div class="news-c">
-            <div class="nt">點交爭議頻傳！律師教你用「房屋現況確認書」自保</div>
-            <div class="nm"><span class="src">房管家法務專欄</span><span>昨日 11:05</span></div>
-          </div>
-        </div>
-        <div style="text-align:center;padding:11px 0 3px">
-          <button class="btn btn-outline btn-sm" onclick="toast('解鎖金牌會員可瀏覽完整每日報')">🔓 解鎖完整每日報</button>
+        <div id="dailyReportList"><div class="news-empty">載入中…</div></div>
+        <div id="dailyReportUnlock" style="display:none;text-align:center;padding:11px 0 3px">
+          <button class="btn btn-outline btn-sm" onclick="openMember()">🔓 解鎖完整每日報</button>
         </div>
       </div>
 

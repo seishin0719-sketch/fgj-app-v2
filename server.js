@@ -11,6 +11,7 @@ const ai = require('./lib/ai');
 const payments = require('./lib/payments');
 const legal = require('./lib/legal-copy');
 const legalPages = require('./lib/legal-pages');
+const dailyReports = require('./lib/daily-reports');
 
 // ---------- 設定 ----------
 loadDotEnv(path.join(__dirname, '.env'));
@@ -310,6 +311,14 @@ app.get('/api/templates', (req, res) => {
   res.json({ templates: rows.map(r => ({ ...r, fields: JSON.parse(r.fields), body: TIER_RANK[tier] >= TIER_RANK[r.min_tier] ? r.body : '', locked: TIER_RANK[tier] < TIER_RANK[r.min_tier] })) });
 });
 
+app.get('/api/daily-reports', (req, res) => {
+  const limit = dailyReports.parseLimit(req.query.limit);
+  const paid = !!(req.user && req.user.role === 'member' && TIER_RANK[effectiveTier(req.user)] >= TIER_RANK.gold);
+  const rows = db.prepare("SELECT * FROM daily_reports WHERE status='published' AND published_at IS NOT NULL ORDER BY published_at DESC, id DESC LIMIT ?").all(limit + 1);
+  const hasMore = rows.length > limit;
+  res.json({ reports: (hasMore ? rows.slice(0, limit) : rows).map(r => dailyReports.publicItem(r, { paid, now: new Date() })), hasMore });
+});
+
 // ================= 後台 =================
 const adminLoginLimiter = S.memoryLimiter({ windowMs: 15 * 60 * 1000, max: 10, message: '登入失敗次數過多，請 15 分鐘後再試' });
 app.get('/admin/login', strictCsp, (req, res) => {
@@ -507,6 +516,73 @@ admin.delete('/templates/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// 每日報 CRUD（audit_log 只記動作與對象 id，不寫內文）
+function reportRow(id) {
+  const row = db.prepare('SELECT * FROM daily_reports WHERE id=?').get(id);
+  if (!row) throw S.bad('找不到日報', 404);
+  return row;
+}
+admin.get('/daily-reports', (req, res) => {
+  res.json({ reports: db.prepare('SELECT * FROM daily_reports ORDER BY COALESCE(published_at, created_at) DESC, id DESC').all() });
+});
+admin.get('/daily-reports/:id', (req, res) => {
+  res.json({ report: reportRow(S.V.id(req.params.id)) });
+});
+admin.post('/daily-reports', wrap(async (req, res) => {
+  const d = dailyReports.input(req.body || {});
+  if (d.status === 'published' && !d.published_at) d.published_at = utcNow();
+  const r = db.prepare('INSERT INTO daily_reports (title,summary,body,source_name,source_url,category,published_at,status,featured) VALUES (@title,@summary,@body,@source_name,@source_url,@category,@published_at,@status,@featured)').run(d);
+  audit(req.user.id, 'daily_report.create', 'daily_report:' + r.lastInsertRowid, d.status, req);
+  res.json({ id: r.lastInsertRowid });
+}));
+admin.put('/daily-reports/:id', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  reportRow(id);
+  const d = dailyReports.input(req.body || {});
+  if (d.status === 'published' && !d.published_at) d.published_at = utcNow();
+  const r = db.prepare("UPDATE daily_reports SET title=@title,summary=@summary,body=@body,source_name=@source_name,source_url=@source_url,category=@category,published_at=@published_at,status=@status,featured=@featured,updated_at=datetime('now') WHERE id=@id").run({ ...d, id });
+  if (!r.changes) throw S.bad('找不到日報', 404);
+  audit(req.user.id, 'daily_report.update', 'daily_report:' + id, d.status, req);
+  res.json({ ok: true });
+}));
+admin.post('/daily-reports/:id/publish', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = reportRow(id);
+  const publishedAt = row.published_at || utcNow();
+  db.prepare("UPDATE daily_reports SET status='published', published_at=?, updated_at=datetime('now') WHERE id=?").run(publishedAt, id);
+  audit(req.user.id, 'daily_report.publish', 'daily_report:' + id, null, req);
+  res.json({ ok: true, published_at: publishedAt });
+}));
+admin.post('/daily-reports/:id/unpublish', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  reportRow(id);
+  db.prepare("UPDATE daily_reports SET status='draft', updated_at=datetime('now') WHERE id=?").run(id);
+  audit(req.user.id, 'daily_report.unpublish', 'daily_report:' + id, null, req);
+  res.json({ ok: true });
+}));
+admin.delete('/daily-reports/:id', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  if (!db.prepare('DELETE FROM daily_reports WHERE id=?').run(id).changes) throw S.bad('找不到日報', 404);
+  audit(req.user.id, 'daily_report.delete', 'daily_report:' + id, null, req);
+  res.json({ ok: true });
+}));
+// 匯入 API：預設關閉。啟用後也只建成草稿，不會自動發布。
+admin.post('/daily-reports/import', wrap(async (req, res) => {
+  if (!dailyReports.importEnabled()) throw S.bad('匯入 API 預設關閉。若要啟用請設定環境變數 DAILY_REPORT_IMPORT_ENABLED=1，匯入後仍只會建成草稿，須由人審後發布。', 403);
+  const list = (req.body || {}).reports;
+  if (!Array.isArray(list) || !list.length) throw S.bad('請提供 reports 陣列');
+  if (list.length > 50) throw S.bad('單次最多匯入 50 則');
+  const ids = [];
+  const ins = db.prepare('INSERT INTO daily_reports (title,summary,body,source_name,source_url,category,published_at,status,featured) VALUES (@title,@summary,@body,@source_name,@source_url,@category,@published_at,@status,@featured)');
+  for (const item of list) {
+    const d = dailyReports.input({ ...item, status: 'draft' });
+    d.status = 'draft';
+    ids.push(ins.run(d).lastInsertRowid);
+  }
+  audit(req.user.id, 'daily_report.import', 'daily_report_batch', String(ids.length), req);
+  res.json({ ids, count: ids.length });
+}));
+
 // 預約管理
 admin.get('/bookings', (req, res) => {
   const st = req.query.status;
@@ -633,6 +709,7 @@ function publicUser(u) {
   return { id: u.id, name: u.name, email: S.maskEmail(u.email), phone: S.maskPhone(u.phone), identity: u.identity, tier: effectiveTier(u), tierExpiresAt: u.tier_expires_at, disclaimerAcked: legal.hasCurrentAck(u), disclaimerAckVersion: u.disclaimer_ack_version || null };
 }
 function parseDbTime(s) { return Date.parse(String(s).replace(' ', 'T') + 'Z'); } // DB 時間一律存 UTC
+function utcNow() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 function startOfTaipeiDay(ms) { const off = 8 * 3600e3; return Math.floor((ms + off) / 86400e3) * 86400e3 - off; }
 function audit(actorId, action, target, detail, req) {
   db.prepare('INSERT INTO audit_log (actor_id,action,target,detail,ip) VALUES (?,?,?,?,?)').run(actorId, action, target, detail, req ? req.ip : null);

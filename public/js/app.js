@@ -28,6 +28,7 @@ function setLevel(l){
   });
   if(typeof renderSchool==='function')renderSchool(); // 會員等級變動 → 重算課程折扣
   if(typeof refreshConsult==='function')refreshConsult(); // 會員等級變動 → 諮詢權限
+  if(typeof renderDailyReports==='function')renderDailyReports(); // 會員等級變動 → 每日報鎖頭
   toast('已切換為 '+p.lv+'（展示用）');
 }
 /* 預約諮詢權限控制 */
@@ -80,20 +81,44 @@ function openModal(title,html){
 }
 function closeModal(){document.getElementById('mask').classList.remove('show')}
 
-/*==================== 新聞 ====================*/
-const NEWS=[
- {t:'包租代管租金補貼加碼，房東稅賦減免方案一次看懂',s:'內政部不動產資訊平台',d:'今日 08:30',c:'內政部持續推動「包租代管」政策，針對房東提供租金補貼與稅賦減免。加入包租代管的房東，可享有每屋每月最高稅賦減免，並由專業代管業者協助處理招租、簽約、修繕與糾紛，降低自行管理的風險與成本。',u:'https://pip.moi.gov.tw/'},
- {t:'租賃專法新制上路：押金上限、租金漲幅與修繕責任重點整理',s:'全國法規資料庫',d:'今日 07:15',c:'《租賃住宅市場發展及管理條例》明定押金上限不得超過二個月租金總額，契約應載明修繕責任歸屬，並規範租金調漲應符合合理漲幅與通知程序。房東與業者應定期更新契約範本以符合法規。',u:'https://law.moj.gov.tw/'},
- {t:'惡房客防範指南：簽約前徵信與契約條款設計 5 大重點',s:'房管家法務專欄',d:'昨日 18:40',c:'簽約前應確認承租人身份與還款能力、約定明確的租金給付方式、明定房屋使用用途、載明欠租終止條款，並完成房屋現況確認書與點交紀錄，才能有效降低日後糾紛風險。',u:''},
- {t:'包租 vs 代管稅務差異：營業稅、所得稅與扣繳憑單申報實務',s:'財政部稅務入口網',d:'昨日 15:20',c:'包租（轉租）與代管（受託管理）在稅務處理上明顯不同：包租屬租賃所得與進銷項營業稅；代管屬勞務報酬，應開立服務費發票並辦理扣繳。業者應依實際經營模式正確申報。',u:'https://www.etax.nat.gov.tw/'},
- {t:'點交爭議頻傳！律師教你用「房屋現況確認書」自保',s:'房管家法務專欄',d:'昨日 11:05',c:'退租點交是糾紛最高發生的環節。建議簽約時即檢附房屋現況確認書（含照片、設備清單、水電錶度數），退租時逐一比對，並由雙方簽名確認，作為日後押金扣抵或訴訟的重要證據。',u:''}
-];
+/*==================== 每日報（由 /api/daily-reports 載入，不含示範新聞） ====================*/
+const NEWS_ICONS={'新聞':'📰','政策變動':'⚖️','熱門討論':'💬'};
+let DAILY_REPORTS=[];
+let DAILY_REPORTS_HAS_MORE=false;
+let DAILY_REPORTS_ERROR=false;
+function escNews(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function safeHttpUrl(u){
+  if(!u)return '';
+  try{const x=new URL(String(u));return (x.protocol==='http:'||x.protocol==='https:')?x.toString():'';}catch{return '';}
+}
+function renderDailyReports(list){
+  if(Array.isArray(list))DAILY_REPORTS=list;
+  const box=document.getElementById('dailyReportList');
+  const unlock=document.getElementById('dailyReportUnlock');
+  const more=document.getElementById('dailyReportMore');
+  if(!box)return;
+  if(DAILY_REPORTS_ERROR){box.innerHTML='<div class="news-empty">無法載入每日報，請稍後再試</div>';if(unlock)unlock.style.display='none';if(more)more.style.display='none';return;}
+  if(!DAILY_REPORTS.length){box.innerHTML='<div class="news-empty">今日尚無更新</div>';if(unlock)unlock.style.display='none';if(more)more.style.display='none';return;}
+  box.innerHTML=DAILY_REPORTS.map((n,i)=>`
+    <div class="news-item" data-i="${i}">
+      <div class="news-pic">${NEWS_ICONS[n.category]||'📰'}</div>
+      <div class="news-c">
+        <div class="nt">${escNews(n.title)}</div>
+        <div class="nm">${n.featured?'<span class="news-hot">熱門</span>':''}<span class="src">${escNews(n.source_name||'')}</span><span>${escNews(n.date_label||'')}</span></div>
+      </div>
+    </div>`).join('');
+  box.querySelectorAll('.news-item').forEach(el=>{el.addEventListener('click',()=>openNews(+el.dataset.i));});
+  if(unlock)unlock.style.display=(LEVEL==='free'?'block':'none');
+  if(more)more.style.display=DAILY_REPORTS_HAS_MORE?'inline':'none';
+}
 function openNews(i){
-  const n=NEWS[i];
-  const locked = LEVEL==='free';
+  const n=DAILY_REPORTS[i]; if(!n)return;
+  const locked = LEVEL==='free' || n.locked;
+  const url=safeHttpUrl(n.source_url);
+  const bodyText=escNews(n.body||n.summary||'').replace(/\n/g,'<br>');
   openModal('每日報',`
-    <div style="font-size:16px;font-weight:800;color:var(--violet-deep);line-height:1.5;margin-bottom:10px">${n.t}</div>
-    <div style="font-size:11px;color:var(--text-sub);margin-bottom:14px">${n.s} │ ${n.d}</div>
+    <div style="font-size:16px;font-weight:800;color:var(--violet-deep);line-height:1.5;margin-bottom:10px">${escNews(n.title)}</div>
+    <div style="font-size:11px;color:var(--text-sub);margin-bottom:14px">${escNews(n.source_name||'')} │ ${escNews(n.date_label||'')}</div>
     ${locked?`
       <div style="background:#FEF2F2;border:1px solid #FECACA;padding:14px;border-radius:12px;text-align:center">
         <div style="font-size:32px">🔒</div>
@@ -101,8 +126,8 @@ function openNews(i){
         <div style="font-size:11.5px;color:var(--text-sub);line-height:1.7;margin-bottom:13px">升級金牌會員即可每日瀏覽<br>包租代管最新法規與實務新知</div>
         <button class="btn btn-gold" onclick="closeModal();openMember()">查看升級方案</button>
       </div>`:`
-      <div style="font-size:13px;line-height:1.9;color:var(--text)">${n.c}</div>
-      ${n.u?`<a href="${n.u}" target="_blank" style="display:block;margin-top:16px;text-align:center;font-size:12px;color:var(--violet);font-weight:700">前往官方網站查閱原文 ›</a>`:''}`
+      <div style="font-size:13px;line-height:1.9;color:var(--text);white-space:pre-wrap">${escNews(n.body||n.summary||'')}</div>
+      ${url?`<a href="${escNews(url)}" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:16px;text-align:center;font-size:12px;color:var(--violet);font-weight:700">前往官方網站查閱原文 ›</a>`:''}`
     }
   `);
 }

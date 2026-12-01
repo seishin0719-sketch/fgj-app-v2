@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/smoke-test.js && node --test scripts/ai-payload.test.js scripts/chat-format.test.js scripts/disclaimer.test.js",
+    "test": "node scripts/smoke-test.js && node --test scripts/ai-payload.test.js scripts/chat-format.test.js scripts/disclaimer.test.js scripts/daily-reports.test.js",
     "build:frontend": "python3 scripts/build-frontend.py"
   },
   "license": "UNLICENSED",

@@ -70,6 +70,8 @@ class Client {
     ok(r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options'), 'nosniff / X-Frame-Options');
     const js = (await anon.req('GET', '/js/app.js')).data;
     ok(!/AQ\.[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|generativelanguage/.test(String(r.data) + js), '前端不含任何 API 金鑰或直連 Gemini');
+    ok(!String(appHtml).includes('包租代管租金補貼加碼') && !String(js).includes('const NEWS=[') && !String(js).includes('房管家法務專欄'), '前台已移除寫死示範新聞');
+    ok(String(appHtml).includes('dailyReportList') && String(js).includes('今日尚無更新'), '前台空狀態為「今日尚無更新」');
     r = await anon.req('GET', '/admin/login'); ok(/script-src-attr 'none'/.test(r.headers.get('content-security-policy') || ''), '後台使用更嚴格 CSP');
 
     console.log('\n[3] 註冊 / CSRF / 驗證');
@@ -185,6 +187,47 @@ class Client {
     r = await ad.req('POST', '/api/admin/templates', { category: '通知書', name: '測試範本', description: '', fields: [{ k: 'a', l: '姓名' }], body: '你好 {{a}}', min_tier: 'gold', published: true }); ok(r.status === 200, '新增範本');
     r = await anon.req('GET', '/api/templates'); ok(r.data.templates.find(t => t.name === '測試範本').body === '', '未付費看不到範本內容');
     r = await m.req('GET', '/api/templates'); ok(r.data.templates.find(t => t.name === '測試範本').body === '你好 {{a}}', '付費會員取得範本內容');
+
+    r = await anon.req('GET', '/api/daily-reports'); ok(r.status === 200 && Array.isArray(r.data.reports) && r.data.reports.length === 0, '尚無已發布日報時前台回空陣列');
+    await anon.session();
+    r = await anon.req('POST', '/api/admin/daily-reports', { title: 'x', category: '新聞', source_name: 's', source_url: 'https://example.com', body: 'b' });
+    ok(r.status === 401, '未登入不能寫每日報');
+    r = await m.req('POST', '/api/admin/daily-reports', { title: 'x', category: '新聞', source_name: 's', source_url: 'https://example.com', body: 'b' });
+    ok(r.status === 403, '非管理員不能寫每日報');
+    r = await ad.req('POST', '/api/admin/daily-reports', { title: '缺網址', category: '新聞', source_name: '來源', body: '內文' });
+    ok(r.status === 400, '來源網址必填');
+    r = await ad.req('POST', '/api/admin/daily-reports', { title: '惡意網址', category: '新聞', source_name: '來源', source_url: 'javascript:alert(1)', body: '內文' });
+    ok(r.status === 400, 'javascript: 日報網址 → 400');
+    const xssTitle = '<img src=x onerror=alert(1)>日報標題';
+    const xssBody = '內文<script>alert(1)</script>';
+    r = await ad.req('POST', '/api/admin/daily-reports', { title: xssTitle, summary: '摘要', body: xssBody, source_name: '測試來源', source_url: 'https://example.com/law', category: '政策變動', featured: true, status: 'draft' });
+    ok(r.status === 200 && r.data.id, '新增日報草稿');
+    const rid = r.data.id;
+    r = await anon.req('GET', '/api/daily-reports'); ok(r.data.reports.length === 0, '草稿不會出現在前台');
+    r = await ad.req('POST', `/api/admin/daily-reports/${rid}/publish`); ok(r.status === 200, '發布日報');
+    r = await anon.req('GET', '/api/daily-reports');
+    const lockedR = r.data.reports.find(x => x.id === rid);
+    ok(lockedR && lockedR.locked && lockedR.title === xssTitle && lockedR.body === '' && lockedR.summary === '' && lockedR.source_url === '', '未登入／免費只見標題，完整內容鎖住');
+    ok(lockedR.featured === true && lockedR.category === '政策變動', '熱門與類別正確');
+    r = await m.req('GET', '/api/daily-reports');
+    const paidR = r.data.reports.find(x => x.id === rid);
+    ok(paidR && paidR.locked === false && paidR.body === xssBody && paidR.source_url.startsWith('https://example.com/law'), '鑽石會員看得到完整內容與原文網址');
+    const free = new Client(); await free.session();
+    r = await free.req('POST', '/api/auth/register', { name: '免費讀者', phone: '0900000008', email: 'free-news@example.com', password: 'abc12345', password2: 'abc12345', agree: true });
+    ok(r.status === 200 && r.data.user.tier === 'free', '另註冊免費會員以測每日報鎖定');
+    r = await free.req('GET', '/api/daily-reports');
+    const freeR = r.data.reports.find(x => x.id === rid);
+    ok(freeR && freeR.locked && freeR.body === '', '已登入免費會員仍鎖完整內容');
+    r = await ad.req('POST', `/api/admin/daily-reports/${rid}/unpublish`); ok(r.status === 200, '下架日報');
+    r = await m.req('GET', '/api/daily-reports'); ok(!r.data.reports.find(x => x.id === rid), '下架後前台不顯示');
+    r = await ad.req('POST', '/api/admin/daily-reports/import', { reports: [{ title: '匯入測試', source_name: '來源', source_url: 'https://example.com', category: '新聞', body: '不應寫入' }] });
+    ok(r.status === 403, '匯入 API 預設關閉');
+    r = await ad.req('GET', '/api/admin/audit');
+    const drLogs = r.data.logs.filter(l => String(l.action).startsWith('daily_report.'));
+    ok(drLogs.some(l => l.action === 'daily_report.publish' && l.target === 'daily_report:' + rid), '操作紀錄含發布動作與對象 id');
+    ok(drLogs.every(l => !String(l.detail || '').includes(xssBody) && !String(l.detail || '').includes('<script>')), '操作紀錄不寫入日報內文');
+    r = await ad.req('DELETE', `/api/admin/daily-reports/${rid}`); ok(r.status === 200, '刪除日報');
+
     r = await ad.req('GET', '/api/admin/audit'); ok(r.data.logs.some(l => l.action === 'member.reveal_pii') && r.data.logs.some(l => l.action === 'order.paid_webhook'), '操作紀錄含個資查看與付款入帳');
     r = await ad.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: 'hi' }] }); ok(r.status === 403, '管理員帳號不可用會員 AI');
     r = await ad.req('POST', '/api/auth/logout', {}); r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 401, '管理員登出後無法存取');
