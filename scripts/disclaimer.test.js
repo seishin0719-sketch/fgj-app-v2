@@ -227,21 +227,22 @@ test('勾選版本字串旁記錄條款 v0.7 與隱私權政策 v0.5', () => {
   assert.equal(pub.ackVersion, ver);
 });
 
-test('服務條款與隱私權政策入口頁可開啟且含草稿標示與原文片段', async () => {
+test('服務條款與隱私權政策入口頁可開啟且含原文片段，且不含內部標示與草稿固定條', async () => {
   const pages = require('../lib/legal-pages');
   const ctx = startServer();
   try {
     await waitHealth(ctx.base);
-    const banner = pages.DRAFT_BANNER;
+    const hidden = [/內部標示/, /未經律師審閱、未發布/, /草稿，尚待/];
     const terms = await fetch(ctx.base + '/terms.html');
     const termsHtml = await terms.text();
     assert.equal(terms.status, 200);
-    assert.match(termsHtml, /草稿，尚待育誠與律師確認，非正式版本/);
-    assert.equal(termsHtml.includes(banner), true);
     assert.match(termsHtml, /服務條款 v0\.7/);
-    assert.match(termsHtml, /內部標示，正式版刪除本框/);
+    assert.match(termsHtml, /<title>服務條款 v0\.7 — 房管家<\/title>/);
+    assert.match(termsHtml, /文字版本：勾選 /);
     assert.match(termsHtml, /房管家法律諮詢 App（租屋管理安全諮詢 App）服務條款/);
     assert.doesNotMatch(termsHtml, /待阿法提供/);
+    hidden.forEach((re) => assert.doesNotMatch(termsHtml, re));
+    assert.doesNotMatch(termsHtml, /draft-banner/);
     const priceNotice = pages.officialPriceNotice();
     assert.match(priceNotice, /草稿內價格與功能說明僅供參考，實際價格以 App 為準/);
     assert.equal(termsHtml.includes(priceNotice), true);
@@ -255,17 +256,27 @@ test('服務條款與隱私權政策入口頁可開啟且含草稿標示與原�
     const privacy = await fetch(ctx.base + '/privacy.html');
     const privacyHtml = await privacy.text();
     assert.equal(privacy.status, 200);
-    assert.match(privacyHtml, /草稿，尚待育誠與律師確認，非正式版本/);
     assert.match(privacyHtml, /隱私權政策 v0\.5/);
-    assert.match(privacyHtml, /內部標示，正式版刪除本框/);
+    assert.match(privacyHtml, /<title>隱私權政策 v0\.5 — 房管家<\/title>/);
+    assert.match(privacyHtml, /文字版本：勾選 /);
     assert.match(privacyHtml, /房管家法律諮詢 App 隱私權政策/);
     assert.doesNotMatch(privacyHtml, /待阿法提供/);
+    hidden.forEach((re) => assert.doesNotMatch(privacyHtml, re));
+    assert.doesNotMatch(privacyHtml, /draft-banner/);
     assert.equal(privacyHtml.includes(priceNotice), true);
     assert.doesNotMatch(privacyHtml, /▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼/);
     assert.doesNotMatch(privacyHtml, /附錄 A　v0\.2 變更清單/);
     assert.doesNotMatch(privacyHtml, /附錄 A-0/);
     assert.doesNotMatch(privacyHtml, /附錄 A-3/);
     assert.doesNotMatch(privacyHtml, /內部起草說明/);
+
+    const publicPages = ['/app.html', '/admin/login'];
+    for (const path of publicPages) {
+      const res = await fetch(ctx.base + path, { redirect: 'manual' });
+      const html = await res.text();
+      assert.equal(res.status, 200, path);
+      hidden.forEach((re) => assert.doesNotMatch(html, re, path));
+    }
   } finally {
     try { ctx.srv.kill('SIGTERM'); } catch {}
     try { require('fs').rmSync(ctx.dir, { recursive: true, force: true }); } catch {}

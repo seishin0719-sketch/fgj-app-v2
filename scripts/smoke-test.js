@@ -44,11 +44,13 @@ class Client {
     console.log('\n[2] 安全標頭與金鑰');
     r = await anon.req('GET', '/app.html');
     ok(r.status === 200, '前台 app.html 可開啟');
+    const hiddenMarks = ['內部標示', '未經律師審閱、未發布', '草稿，尚待'];
+    function hasHidden(html) { return hiddenMarks.some(s => String(html).includes(s)); }
     r = await anon.req('GET', '/terms.html');
-    ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '服務條款頁可開啟且含草稿標示');
+    ok(r.status === 200 && !hasHidden(r.data) && !String(r.data).includes('draft-banner'), '服務條款頁可開啟且不含內部標示與草稿固定條');
     ok(String(r.data).includes('服務條款 v0.7') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.7 原文入口、無占位句');
     r = await anon.req('GET', '/privacy.html');
-    ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '隱私權政策頁可開啟且含草稿標示');
+    ok(r.status === 200 && !hasHidden(r.data) && !String(r.data).includes('draft-banner'), '隱私權政策頁可開啟且不含內部標示與草稿固定條');
     ok(String(r.data).includes('隱私權政策 v0.5') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.5 原文入口、無占位句');
     const prices = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/prices.json'), 'utf8'));
     const priceNotice = '草稿內價格與功能說明僅供參考，實際價格以 App 為準（金牌月 '
@@ -59,6 +61,11 @@ class Client {
     const privacyHtml = (await anon.req('GET', '/privacy.html')).data;
     ok(String(termsHtml).includes(priceNotice), '服務條款頁含價格以 App 為準標示，數字與 prices.json 一致');
     ok(String(privacyHtml).includes(priceNotice), '隱私權政策頁含價格以 App 為準標示，數字與 prices.json 一致');
+    ok(String(termsHtml).includes('文字版本：勾選 '), '服務條款頁含版次文字行');
+    ok(String(privacyHtml).includes('文字版本：勾選 '), '隱私權政策頁含版次文字行');
+    const appHtml = (await anon.req('GET', '/app.html')).data;
+    const loginHtml = (await anon.req('GET', '/admin/login')).data;
+    ok(!hasHidden(appHtml) && !hasHidden(loginHtml), '前台與後台登入頁也不含內部標示或草稿固定條字樣');
     ok(/script-src 'self'/.test(r.headers.get('content-security-policy') || ''), 'CSP 標頭存在');
     ok(r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options'), 'nosniff / X-Frame-Options');
     const js = (await anon.req('GET', '/js/app.js')).data;
