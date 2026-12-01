@@ -46,10 +46,10 @@ class Client {
     ok(r.status === 200, '前台 app.html 可開啟');
     r = await anon.req('GET', '/terms.html');
     ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '服務條款頁可開啟且含草稿標示');
-    ok(String(r.data).includes('服務條款 v0.3') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.3 原文入口、無占位句');
+    ok(String(r.data).includes('服務條款 v0.7') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.7 原文入口、無占位句');
     r = await anon.req('GET', '/privacy.html');
     ok(r.status === 200 && String(r.data).includes('草稿，尚待育誠與律師確認，非正式版本'), '隱私權政策頁可開啟且含草稿標示');
-    ok(String(r.data).includes('隱私權政策 v0.2') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.2 原文入口、無占位句');
+    ok(String(r.data).includes('隱私權政策 v0.5') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.5 原文入口、無占位句');
     const prices = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/prices.json'), 'utf8'));
     const priceNotice = '草稿內價格與功能說明僅供參考，實際價格以 App 為準（金牌月 '
       + prices.plans.gold.monthly + '／年 ' + prices.plans.gold.yearly

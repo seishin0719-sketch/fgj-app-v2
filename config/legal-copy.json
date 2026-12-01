@@ -1,8 +1,8 @@
 {
   "version": "afa-draft-2026-12-01",
-  "termsVersion": "v0.3",
-  "privacyVersion": "v0.2",
-  "_note": "阿法 B 版清單與條款 v0.3／隱私權政策 v0.2（內部草稿，待育誠最終看過）。勾選文字版本見 version；正文見 content/legal/。自我傷害類觸發文字見 emergencyAlertSelfHarm，其餘類別見 emergencyAlert。諮詢頁常駐行不含 1925。",
+  "termsVersion": "v0.7",
+  "privacyVersion": "v0.5",
+  "_note": "阿法清單與條款 v0.7／隱私權政策 v0.5（內部草稿，待育誠與律師最終確認）。勾選文字版本見 version；正文見 content/legal/。條款或隱私權版本變更會使 ackVersion 一併變更，已勾選舊版者須重新勾選。自我傷害類觸發文字見 emergencyAlertSelfHarm，其餘類別見 emergencyAlert。諮詢頁常駐行不含 1925。",
   "ackCheckbox": "我已閱讀並同意《服務條款》與《隱私權政策》，了解本服務由 AI 提供租賃相關的一般法律資訊，不是律師意見，也不成立委任關係；內容可能有誤或已過時，重要事項我會洽詢執業律師。",
   "ackPrompt": "第一次使用線上諮詢前，請勾選確認下列說明。未勾選前無法送出問題。",
   "ackButton": "確認並開始諮詢",

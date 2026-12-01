@@ -184,8 +184,8 @@ test('未確認不能送問題，確認後可送並記錄文字版本；關鍵�
     assert.equal(r.status, 200);
     assert.equal(data.user.disclaimerAcked, true);
     assert.equal(data.user.disclaimerAckVersion, legal.ackVersion());
-    assert.match(legal.ackVersion(), /terms-v0\.3/);
-    assert.match(legal.ackVersion(), /privacy-v0\.2/);
+    assert.match(legal.ackVersion(), /terms-v0\.7/);
+    assert.match(legal.ackVersion(), /privacy-v0\.5/);
 
     const db2 = new Database(path.join(ctx.dir, 'test.sqlite'));
     const row = db2.prepare('SELECT disclaimer_ack_at, disclaimer_ack_version, disclaimer_ack_text FROM users WHERE email=?').get(user.email);
@@ -216,14 +216,14 @@ test('未確認不能送問題，確認後可送並記錄文字版本；關鍵�
   }
 });
 
-test('勾選版本字串旁記錄條款 v0.3 與隱私權政策 v0.2', () => {
-  assert.equal(legal.COPY.termsVersion, 'v0.3');
-  assert.equal(legal.COPY.privacyVersion, 'v0.2');
+test('勾選版本字串旁記錄條款 v0.7 與隱私權政策 v0.5', () => {
+  assert.equal(legal.COPY.termsVersion, 'v0.7');
+  assert.equal(legal.COPY.privacyVersion, 'v0.5');
   const ver = legal.ackVersion();
-  assert.match(ver, /^afa-draft-2026-12-01\+terms-v0\.3\+privacy-v0\.2$/);
+  assert.match(ver, /^afa-draft-2026-12-01\+terms-v0\.7\+privacy-v0\.5$/);
   const pub = legal.publicCopy();
-  assert.equal(pub.termsVersion, 'v0.3');
-  assert.equal(pub.privacyVersion, 'v0.2');
+  assert.equal(pub.termsVersion, 'v0.7');
+  assert.equal(pub.privacyVersion, 'v0.5');
   assert.equal(pub.ackVersion, ver);
 });
 
@@ -238,7 +238,8 @@ test('服務條款與隱私權政策入口頁可開啟且含草稿標示與原�
     assert.equal(terms.status, 200);
     assert.match(termsHtml, /草稿，尚待育誠與律師確認，非正式版本/);
     assert.equal(termsHtml.includes(banner), true);
-    assert.match(termsHtml, /服務條款 v0\.3/);
+    assert.match(termsHtml, /服務條款 v0\.7/);
+    assert.match(termsHtml, /內部標示，正式版刪除本框/);
     assert.match(termsHtml, /房管家法律諮詢 App（租屋管理安全諮詢 App）服務條款/);
     assert.doesNotMatch(termsHtml, /待阿法提供/);
     const priceNotice = pages.officialPriceNotice();
@@ -246,6 +247,8 @@ test('服務條款與隱私權政策入口頁可開啟且含草稿標示與原�
     assert.equal(termsHtml.includes(priceNotice), true);
     assert.doesNotMatch(termsHtml, /▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼/);
     assert.doesNotMatch(termsHtml, /附錄 A　v0\.3 變更清單/);
+    assert.doesNotMatch(termsHtml, /附錄 A-0000/);
+    assert.doesNotMatch(termsHtml, /內部起草說明/);
     assert.match(termsHtml, /新臺幣 200 元／月/);
     assert.match(termsHtml, /新臺幣 2,000 元／年/);
 
@@ -253,12 +256,16 @@ test('服務條款與隱私權政策入口頁可開啟且含草稿標示與原�
     const privacyHtml = await privacy.text();
     assert.equal(privacy.status, 200);
     assert.match(privacyHtml, /草稿，尚待育誠與律師確認，非正式版本/);
-    assert.match(privacyHtml, /隱私權政策 v0\.2/);
+    assert.match(privacyHtml, /隱私權政策 v0\.5/);
+    assert.match(privacyHtml, /內部標示，正式版刪除本框/);
     assert.match(privacyHtml, /房管家法律諮詢 App 隱私權政策/);
     assert.doesNotMatch(privacyHtml, /待阿法提供/);
     assert.equal(privacyHtml.includes(priceNotice), true);
     assert.doesNotMatch(privacyHtml, /▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼/);
     assert.doesNotMatch(privacyHtml, /附錄 A　v0\.2 變更清單/);
+    assert.doesNotMatch(privacyHtml, /附錄 A-0/);
+    assert.doesNotMatch(privacyHtml, /附錄 A-3/);
+    assert.doesNotMatch(privacyHtml, /內部起草說明/);
   } finally {
     try { ctx.srv.kill('SIGTERM'); } catch {}
     try { require('fs').rmSync(ctx.dir, { recursive: true, force: true }); } catch {}
