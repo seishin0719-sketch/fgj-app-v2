@@ -184,8 +184,8 @@ test('未確認不能送問題，確認後可送並記錄文字版本；關鍵�
     assert.equal(r.status, 200);
     assert.equal(data.user.disclaimerAcked, true);
     assert.equal(data.user.disclaimerAckVersion, legal.ackVersion());
-    assert.match(legal.ackVersion(), /terms-v0\.7/);
-    assert.match(legal.ackVersion(), /privacy-v0\.5/);
+    assert.match(legal.ackVersion(), /terms-v0\.8/);
+    assert.match(legal.ackVersion(), /privacy-v0\.6/);
 
     const db2 = new Database(path.join(ctx.dir, 'test.sqlite'));
     const row = db2.prepare('SELECT disclaimer_ack_at, disclaimer_ack_version, disclaimer_ack_text FROM users WHERE email=?').get(user.email);
@@ -216,14 +216,57 @@ test('未確認不能送問題，確認後可送並記錄文字版本；關鍵�
   }
 });
 
-test('勾選版本字串旁記錄條款 v0.7 與隱私權政策 v0.5', () => {
-  assert.equal(legal.COPY.termsVersion, 'v0.7');
-  assert.equal(legal.COPY.privacyVersion, 'v0.5');
+test('條款改版後：已勾選舊版（v0.7＋v0.5）的帳號被擋下，須重新勾選才能送問題', async () => {
+  const ctx = startServer();
+  try {
+    await waitHealth(ctx.base);
+    let s = await session(ctx.base);
+    const user = { name: '舊版會員', phone: '0900000444', email: 'oldack@example.com', identity: '房東', password: 'DiscTest12345', password2: 'DiscTest12345', agree: true };
+    const reg = await fetch(ctx.base + '/api/auth/register', { method: 'POST', headers: headers(s), body: JSON.stringify(user) });
+    assert.equal(reg.status, 200);
+    const setCookies = (reg.headers.getSetCookie?.() || []).map(c => c.split(';')[0]);
+    if (setCookies.length) s.cookie = setCookies.join('; ');
+    const s1 = await fetch(ctx.base + '/api/session', { headers: { Cookie: s.cookie } });
+    s.csrf = (await s1.json()).csrfToken;
+    const more = (s1.headers.getSetCookie?.() || []).map(c => c.split(';')[0]);
+    if (more.length) s.cookie = more.join('; ');
+    // 模擬「改版前已勾選」：直接寫入舊版本字串（上線前測試站的 v0.7＋v0.5）
+    const OLD = 'afa-draft-2026-12-01+terms-v0.7+privacy-v0.5';
+    assert.notEqual(OLD, legal.ackVersion());
+    const db = new Database(path.join(ctx.dir, 'test.sqlite'));
+    db.prepare("UPDATE users SET tier='gold', tier_expires_at=datetime('now','+30 days'), disclaimer_ack_at=datetime('now'), disclaimer_ack_version=?, disclaimer_ack_text='舊文字' WHERE email=?").run(OLD, user.email);
+    db.close();
+
+    const sess = await (await fetch(ctx.base + '/api/session', { headers: { Cookie: s.cookie } })).json();
+    assert.equal(sess.user.disclaimerAcked, false, '舊版勾選在改版後不再算有效');
+    const cfg = await (await fetch(ctx.base + '/api/config')).json();
+    assert.equal(cfg.legal.ackVersion, legal.ackVersion());
+    assert.notEqual(sess.user.disclaimerAckVersion, legal.ackVersion());
+    let r = await fetch(ctx.base + '/api/ai/chat', { method: 'POST', headers: headers(s), body: JSON.stringify({ messages: [{ role: 'user', text: '房客欠租怎麼辦' }] }) });
+    let data = await r.json();
+    assert.equal(r.status, 403);
+    assert.match(data.error, /勾選確認/);
+
+    r = await fetch(ctx.base + '/api/ai/disclaimer-ack', { method: 'POST', headers: headers(s), body: '{}' });
+    data = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(data.user.disclaimerAckVersion, legal.ackVersion());
+    r = await fetch(ctx.base + '/api/ai/chat', { method: 'POST', headers: headers(s), body: JSON.stringify({ messages: [{ role: 'user', text: '房客欠租怎麼辦' }] }) });
+    assert.equal(r.status, 200);
+  } finally {
+    try { ctx.srv.kill('SIGTERM'); } catch {}
+    try { fs.rmSync(ctx.dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test('勾選版本字串旁記錄條款 v0.8 與隱私權政策 v0.6', () => {
+  assert.equal(legal.COPY.termsVersion, 'v0.8');
+  assert.equal(legal.COPY.privacyVersion, 'v0.6');
   const ver = legal.ackVersion();
-  assert.match(ver, /^afa-draft-2026-12-01\+terms-v0\.7\+privacy-v0\.5$/);
+  assert.match(ver, /^afa-draft-2026-12-01\+terms-v0\.8\+privacy-v0\.6$/);
   const pub = legal.publicCopy();
-  assert.equal(pub.termsVersion, 'v0.7');
-  assert.equal(pub.privacyVersion, 'v0.5');
+  assert.equal(pub.termsVersion, 'v0.8');
+  assert.equal(pub.privacyVersion, 'v0.6');
   assert.equal(pub.ackVersion, ver);
 });
 
@@ -236,8 +279,8 @@ test('服務條款與隱私權政策入口頁可開啟且含原文片段，且�
     const terms = await fetch(ctx.base + '/terms.html');
     const termsHtml = await terms.text();
     assert.equal(terms.status, 200);
-    assert.match(termsHtml, /服務條款 v0\.7/);
-    assert.match(termsHtml, /<title>服務條款 v0\.7 — 房管家<\/title>/);
+    assert.match(termsHtml, /服務條款 v0\.8/);
+    assert.match(termsHtml, /<title>服務條款 v0\.8 — 房管家<\/title>/);
     assert.match(termsHtml, /文字版本：勾選 /);
     assert.match(termsHtml, /房管家法律諮詢 App（租屋管理安全諮詢 App）服務條款/);
     assert.doesNotMatch(termsHtml, /待阿法提供/);
@@ -256,8 +299,8 @@ test('服務條款與隱私權政策入口頁可開啟且含原文片段，且�
     const privacy = await fetch(ctx.base + '/privacy.html');
     const privacyHtml = await privacy.text();
     assert.equal(privacy.status, 200);
-    assert.match(privacyHtml, /隱私權政策 v0\.5/);
-    assert.match(privacyHtml, /<title>隱私權政策 v0\.5 — 房管家<\/title>/);
+    assert.match(privacyHtml, /隱私權政策 v0\.6/);
+    assert.match(privacyHtml, /<title>隱私權政策 v0\.6 — 房管家<\/title>/);
     assert.match(privacyHtml, /文字版本：勾選 /);
     assert.match(privacyHtml, /房管家法律諮詢 App 隱私權政策/);
     assert.doesNotMatch(privacyHtml, /待阿法提供/);

@@ -48,10 +48,10 @@ class Client {
     function hasHidden(html) { return hiddenMarks.some(s => String(html).includes(s)); }
     r = await anon.req('GET', '/terms.html');
     ok(r.status === 200 && !hasHidden(r.data) && !String(r.data).includes('draft-banner'), '服務條款頁可開啟且不含內部標示與草稿固定條');
-    ok(String(r.data).includes('服務條款 v0.7') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.7 原文入口、無占位句');
+    ok(String(r.data).includes('服務條款 v0.8') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '服務條款頁含 v0.8 原文入口、無占位句');
     r = await anon.req('GET', '/privacy.html');
     ok(r.status === 200 && !hasHidden(r.data) && !String(r.data).includes('draft-banner'), '隱私權政策頁可開啟且不含內部標示與草稿固定條');
-    ok(String(r.data).includes('隱私權政策 v0.5') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.5 原文入口、無占位句');
+    ok(String(r.data).includes('隱私權政策 v0.6') && !String(r.data).includes('▼▼▼ 以下為內部起草說明，正式版整段刪除 ▼▼▼') && !String(r.data).includes('待阿法提供'), '隱私權政策頁含 v0.6 原文入口、無占位句');
     const prices = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/prices.json'), 'utf8'));
     const priceNotice = '草稿內價格與功能說明僅供參考，實際價格以 App 為準（金牌月 '
       + prices.plans.gold.monthly + '／年 ' + prices.plans.gold.yearly
