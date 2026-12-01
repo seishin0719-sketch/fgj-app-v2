@@ -173,3 +173,13 @@ test('條款 v0.8／隱私權政策 v0.6 頁面檔：已獲回答的內部標記
   assert.match(pv, /fgj_sid：登入狀態，會員有效 7 天、後台管理員有效 4 小時/);
   assert.match(pv, /fgj_pre：登入前的安全防護識別碼/);
 });
+
+test('條款頁渲染：不得殘留未轉換的 Markdown 表格線，第 7 條算例兩例俱在', () => {
+  const { convert } = require('../lib/md-simple');
+  const T = fs.readFileSync(path.join(ROOT, 'content/legal/01_服務條款_v0.8.md'), 'utf8');
+  const html = convert(T.slice(0, T.indexOf('▼▼▼ 以下為內部起草說明')));
+  assert.doesNotMatch(html, /\|---\||\| 情況 \|/);
+  assert.match(html, /例一：用了 3 個月又 10 天/);
+  assert.match(html, /例二：用了 3 個月又 15 天/);
+  assert.match(html, /NT\$1,333/);
+});
