@@ -7,6 +7,7 @@
   let aiHistory = [];
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => (n === null || n === undefined) ? '價格未定' : '$' + Number(n).toLocaleString();
 
   async function api(method, url, body) {
     const opt = { method, headers: {}, credentials: 'same-origin' };
@@ -33,8 +34,17 @@
   function applyUser() {
     applyLevel(ME ? ME.tier : 'free');
     if ($('meAcc')) $('meAcc').textContent = ME ? (ME.name + ' │ ' + ME.phone) : '尚未登入';
-    if (ME && ME.tier !== 'free' && ME.tierExpiresAt && $('mePlanSub')) {
-      $('mePlanSub').textContent = '目前：' + (CFG ? CFG.tiers[ME.tier].label : ME.tier) + '（到期：' + toTaipeiDate(ME.tierExpiresAt) + '）';
+    if ($('mePlanSub')) {
+      if (!ME || ME.tier === 'free') {
+        $('mePlanSub').textContent = (typeof planSubText === 'function') ? planSubText('free') : '目前：免費方案';
+      } else {
+        const label = (CFG && CFG.tiers[ME.tier] && CFG.tiers[ME.tier].label) || ME.tier;
+        const pl = CFG && CFG.plans && CFG.plans[ME.tier];
+        const bits = [];
+        if (pl && pl.monthly != null) bits.push('月繳 ' + money(pl.monthly));
+        if (ME.tierExpiresAt) bits.push('到期：' + toTaipeiDate(ME.tierExpiresAt));
+        $('mePlanSub').textContent = '目前：' + label + (bits.length ? '（' + bits.join('，') + '）' : '');
+      }
     }
     loadKb(); loadServerTemplates(); loadMyBookings();
     syncChatAck();
@@ -113,7 +123,6 @@
 
   // ---------- 升級方案（價格來自 config/prices.json） ----------
   let selPlan = 'gold', selCycle = 'yearly';
-  function money(n) { return (n === null || n === undefined) ? '價格未定' : '$' + Number(n).toLocaleString(); }
   window.openMember = function () {
     const p = CFG ? CFG.plans : {};
     const cur = ME ? ME.tier : 'free';
@@ -261,6 +270,7 @@
   (async function init() {
     try {
       CFG = await api('GET', '/api/config');
+      window.FGJ_PRICES = { currency: CFG.currency, plans: CFG.plans };
       applyLegalCopy();
       fillSelect('bkType', CFG.booking.types); fillSelect('bkCat', CFG.booking.categories); fillSelect('bkSlot', CFG.booking.slots);
       const tomorrow = new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
