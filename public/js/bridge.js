@@ -257,6 +257,95 @@
     $('fgjTplForm').style.display = 'none'; $('fgjTplOut').style.display = 'block';
   };
 
+  // ---------- 鑽石工具（物件管理／稅務試算）：畫面閘道＋向受保護 API 取資料 ----------
+  // 權限以伺服器 session／資料庫等級為準；前台 LEVEL 或偽造的 body.tier 無法取得資料。
+  const TOOL_IDS = { 'sc-prop': '物件與房客管理', 'sc-tax': '包租／代管稅務試算' };
+  function showToolsLoginPrompt() {
+    openModal('請先登入', `
+      <div style="text-align:center;padding:14px 6px">
+        <div style="font-size:34px">🔒</div>
+        <div style="font-size:13px;font-weight:700;color:var(--danger);margin:8px 0 6px">請先登入</div>
+        <div style="font-size:11.5px;color:var(--text-sub);line-height:1.7;margin-bottom:13px">此功能需登入後，由鑽石會員使用。</div>
+        <button class="btn btn-gold" onclick="closeModal();go('sc-login')">前往登入</button>
+      </div>`);
+  }
+  function showToolsDiamondPrompt() {
+    openModal('鑽石會員專屬', `
+      <div style="text-align:center;padding:14px 6px">
+        <div style="font-size:34px">🔒</div>
+        <div style="font-size:13px;font-weight:700;color:var(--danger);margin:8px 0 6px">此功能為鑽石會員專屬</div>
+        <div style="font-size:11.5px;color:var(--text-sub);line-height:1.7;margin-bottom:13px">升級鑽石會員即可使用物件與房客管理、包租／代管稅務試算。</div>
+        <button class="btn btn-gold" onclick="closeModal();openMember()">查看升級方案</button>
+      </div>`);
+  }
+  window.fgjRequireDiamondTool = function (id) {
+    if (!ME) { showToolsLoginPrompt(); return false; }
+    if (ME.tier !== 'diamond') { showToolsDiamondPrompt(); return false; }
+    return true;
+  };
+  function moneyVal(n) { return '$' + Number(n).toLocaleString(); }
+  function tagHtml(t) {
+    const style = t.style ? ' style="' + esc(t.style) + '"' : '';
+    const cls = 'tag' + (t.cls ? ' ' + esc(t.cls) : '');
+    return '<span class="' + cls + '"' + style + '>' + esc(t.text) + '</span>';
+  }
+  window.fgjLoadProps = async function () {
+    const list = $('propList'), hint = $('propDemoHint'), count = $('propCount'), rent = $('propRent'), rem = $('propReminders');
+    try {
+      const r = await api('GET', '/api/tools/properties');
+      if (count) count.textContent = r.stats ? String(r.stats.propertyCount) : '—';
+      if (rent) rent.textContent = (r.stats && r.stats.monthlyRentLabel) || '—';
+      if (hint) {
+        hint.textContent = '※ ' + (r.demoNote || '本頁為示範資料。');
+        hint.style.display = r.demo ? 'block' : 'none';
+      }
+      if (list) list.innerHTML = (r.properties || []).map(p =>
+        '<div class="prop"><div class="pi">' + esc(p.icon) + '</div>' +
+        '<div class="pc"><div class="pt">' + esc(p.title) + '</div><div class="pd">' + esc(p.detail) + '</div>' +
+        '<div class="pmeta">' + (p.tags || []).map(tagHtml).join('') + '</div></div></div>'
+      ).join('');
+      if (rem) rem.innerHTML = (r.reminders || []).map(x =>
+        '<div class="list-item"><div class="li-ico">' + esc(x.icon) + '</div>' +
+        '<div class="li-c"><div class="lt">' + esc(x.title) + '</div><div class="ld">' + esc(x.detail) + '</div></div>' +
+        '<span class="tag ' + esc(x.tagCls || '') + '">' + esc(x.tag || '') + '</span></div>'
+      ).join('');
+    } catch (e) {
+      if (e.status === 401) { showToolsLoginPrompt(); go('sc-login'); }
+      else if (e.status === 403) { showToolsDiamondPrompt(); go('sc-home'); }
+      else toast(e.message || '無法載入物件資料');
+    }
+  };
+  let taxTimer = 0;
+  window.fgjCalcTax = function () {
+    clearTimeout(taxTimer);
+    taxTimer = setTimeout(runTaxEstimate, 200);
+  };
+  async function runTaxEstimate() {
+    const modeEl = $('taxMode'), incEl = $('taxIncome'), costEl = $('taxCost');
+    if (!modeEl || !incEl || !costEl) return;
+    try {
+      const r = await api('POST', '/api/tools/tax-estimate', {
+        mode: modeEl.value,
+        income: +incEl.value || 0,
+        cost: +costEl.value || 0
+      });
+      $('taxResult').innerHTML = (r.rows || []).map(row =>
+        '<div class="calc-row"><span class="cl">' + esc(row.label) + '</span>' +
+        '<span class="cv">' + (row.text != null ? esc(row.text) : moneyVal(row.value)) + '</span></div>'
+      ).join('');
+      $('taxTotal').textContent = moneyVal(r.yearlyTotal);
+    } catch (e) {
+      if ($('taxResult')) $('taxResult').innerHTML = '';
+      if ($('taxTotal')) $('taxTotal').textContent = '$0';
+      if (e.status === 401) { showToolsLoginPrompt(); go('sc-login'); }
+      else if (e.status === 403) { showToolsDiamondPrompt(); go('sc-home'); }
+      else toast(e.message || '無法試算');
+    }
+  };
+  window.addEventListener('hashchange', function () {
+    if (typeof applyToolsDeepLink === 'function') applyToolsDeepLink();
+  });
+
   // ---------- 初始化 ----------
   (async function init() {
     try {
@@ -266,9 +355,11 @@
       const tomorrow = new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
       if ($('bkDate')) $('bkDate').min = tomorrow;
       await refreshSession();
-      if (ME) go('sc-home');
       const q = new URLSearchParams(location.search);
+      const deep = q.get('screen') || q.get('s') || (location.hash || '').replace(/^#\/?/, '');
       if (q.get('paid')) { toast(ME && ME.tier !== 'free' ? '付款完成，已開通 ' + CFG.tiers[ME.tier].label : '付款結果確認中，請稍後重新整理'); history.replaceState(null, '', '/app.html'); go('sc-me'); }
+      else if (deep && typeof NAVS !== 'undefined' && NAVS.includes(deep)) applyToolsDeepLink();
+      else if (ME) go('sc-home');
     } catch (e) { console.error(e); toast('無法連線伺服器，請稍後再試'); }
   })();
 })();

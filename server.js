@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const { open } = require('./lib/db');
+const toolsDemo = require('./lib/tools-demo');
 const S = require('./lib/security');
 const ai = require('./lib/ai');
 const payments = require('./lib/payments');
@@ -296,6 +297,23 @@ app.post('/api/bookings', requireMember, wrap(async (req, res) => {
 }));
 app.get('/api/bookings', requireMember, (req, res) => {
   res.json({ bookings: db.prepare('SELECT booking_no,type,category,date,slot,status,created_at FROM bookings WHERE user_id=? ORDER BY id DESC LIMIT 50').all(req.user.id) });
+});
+
+// ---------- 鑽石會員：進階管理工具（示範資料／稅務概估） ----------
+function requireDiamond(req, res, next) {
+  if (effectiveTier(req.user) !== 'diamond') return res.status(403).json({ error: '此功能為鑽石會員專屬' });
+  next();
+}
+// 不信任前端傳來的等級（query／body 的 tier 一律忽略），只依 session 對應資料庫的有效等級。
+app.get('/api/tools/properties', requireMember, requireDiamond, (req, res) => {
+  res.json(toolsDemo.DEMO_PROPERTIES);
+});
+app.post('/api/tools/tax-estimate', requireMember, requireDiamond, (req, res) => {
+  const b = req.body || {};
+  const mode = S.V.oneOf(b.mode, ['bag', 'agent'], '經營模式');
+  const income = toolsDemo.parseAmount(b.income, '每月租金收入');
+  const cost = toolsDemo.parseAmount(b.cost, '每月成本支出');
+  res.json(toolsDemo.estimateTax(mode, income, cost));
 });
 
 // ---------- 知識庫與範本（前台讀取） ----------

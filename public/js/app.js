@@ -28,6 +28,15 @@ function setLevel(l){
   });
   if(typeof renderSchool==='function')renderSchool(); // 會員等級變動 → 重算課程折扣
   if(typeof refreshConsult==='function')refreshConsult(); // 會員等級變動 → 諮詢權限
+  // 展示用 setLevel 不可靠前台變數進入鑽石工具；上線版 setLevel 已被 bridge 覆寫。
+  const cur=document.querySelector('.screen.active');
+  if(cur&&(cur.id==='sc-prop'||cur.id==='sc-tax')){
+    if(typeof window.fgjRequireDiamondTool!=='function'||!window.fgjRequireDiamondTool(cur.id)){
+      document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+      const home=document.getElementById('sc-home');if(home)home.classList.add('active');
+      document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('on',n.dataset.s==='sc-home'));
+    }
+  }
   toast('已切換為 '+p.lv+'（展示用）');
 }
 /* 預約諮詢權限控制 */
@@ -57,11 +66,25 @@ function refreshConsult(){
 /*==================== 導航 ====================*/
 const NAVS=['sc-home','sc-issue','sc-law','sc-tpl','sc-consult','sc-me','sc-prop','sc-tax','sc-login','sc-register'];
 function go(id){
+  // 物件管理／稅務試算：所有入口（首頁、NAVS、深連結、console 呼叫）都經此檢查；真正授權在伺服器。
+  if(id==='sc-prop'||id==='sc-tax'){
+    if(typeof window.fgjRequireDiamondTool!=='function') return;
+    if(!window.fgjRequireDiamondTool(id)) return;
+  }
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   const el=document.getElementById(id);if(el)el.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(n=>{
     n.classList.toggle('on',n.dataset.s===id);
   });
+  if(id==='sc-prop' && typeof window.fgjLoadProps==='function') window.fgjLoadProps();
+  if(id==='sc-tax' && typeof window.fgjCalcTax==='function') window.fgjCalcTax();
+}
+function applyToolsDeepLink(){
+  const q=new URLSearchParams(location.search);
+  const fromQ=q.get('screen')||q.get('s');
+  const fromH=(location.hash||'').replace(/^#\/?/, '');
+  const id=fromH||fromQ;
+  if(id && NAVS.includes(id)) go(id);
 }
 function doLogin(){toast('登入成功，歡迎回來！');go('sc-home');}
 
@@ -1240,57 +1263,9 @@ function addDegradedReply(){
 
 /* v2：sendMsg() 改由 /js/bridge.js 提供 */
 
-/*==================== 物件 ====================*/
-const PROPS=[
- {i:'🏠',t:'忠孝東路三段 · 3F',d:'台北市大安區 │ 2房1廳 │ 28坪',m:['<span class="tag tag-violet">出租中</span>','<span class="tag tag-gold">28天後到期</span>']},
- {i:'🏢',t:'南京東路五段 · 5F',d:'台北市松山區 │ 1房1廳 │ 18坪',m:['<span class="tag tag-lock">欠租12天</span>','<span class="tag tag-violet">催收中</span>']},
- {i:'🏡',t:'信義路二段 · 2F',d:'台北市中正區 │ 3房2廳 │ 36坪',m:['<span class="tag tag-violet">出租中</span>','<span class="tag tag-gold">報修中</span>']},
- {i:'🏘️',t:'羅斯福路 · 7F',d:'台北市文山區 │ 套房 │ 12坪',m:['<span class="tag tag-violet">出租中</span>']},
- {i:'🏠',t:'板橋文化路 · 4F',d:'新北市板橋區 │ 2房1廳 │ 25坪',m:['<span class="tag tag-violet">出租中</span>']},
- {i:'🏢',t:'桃園中正路 · 6F',d:'桃園市桃園區 │ 套房 │ 15坪',m:['<span class="tag" style="background:#F3F4F6;color:#6B7280">待招租</span>']}
-];
-function renderProps(){
-  document.getElementById('propList').innerHTML=PROPS.map(p=>`
-    <div class="prop"><div class="pi">${p.i}</div>
-      <div class="pc"><div class="pt">${p.t}</div><div class="pd">${p.d}</div>
-        <div class="pmeta">${p.m.join('')}</div></div></div>`).join('');
-}
-
-/*==================== 稅務試算 ====================*/
-function calcTax(){
-  const mode=document.getElementById('taxMode').value;
-  const inc=+document.getElementById('taxIncome').value||0;
-  const cost=+document.getElementById('taxCost').value||0;
-  const profit=Math.max(0,inc-cost);
-  let rows='';
-  if(mode==='bag'){
-    // 包租（轉租）：差額課 5% 營業稅；租賃所得；
-    const bt=Math.round(profit*0.05);            // 營業稅(差額)
-    const inc_tax=Math.round(profit*12*0.10);    // 營所稅/所得 概估10%
-    const yearly=bt*12+inc_tax;
-    rows=`<div class="calc-row"><span class="cl">月租金收入</span><span class="cv">$${inc.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">月成本支出</span><span class="cv">$${cost.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">月差額（課稅基礎）</span><span class="cv">$${profit.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">營業稅 5%（月）</span><span class="cv">$${bt.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">營利事業所得稅（年·估）</span><span class="cv">$${inc_tax.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">適用模式</span><span class="cv">包租（轉租）</span></div>`;
-    document.getElementById('taxTotal').textContent='$'+yearly.toLocaleString();
-  }else{
-    // 代管：服務費收入課 5% 營業稅；租賃服務業
-    const fee=Math.round(inc*0.10);              // 代管服務費約租金10%
-    const bt=Math.round(fee*0.05);
-    const inc_tax=Math.round(fee*12*0.10);
-    const yearly=bt*12+inc_tax;
-    rows=`<div class="calc-row"><span class="cl">代管租金總額（月）</span><span class="cv">$${inc.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">代管服務費收入（約10%）</span><span class="cv">$${fee.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">營運成本（月）</span><span class="cv">$${cost.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">營業稅 5%（月）</span><span class="cv">$${bt.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">營利事業所得稅（年·估）</span><span class="cv">$${inc_tax.toLocaleString()}</span></div>
-      <div class="calc-row"><span class="cl">適用模式</span><span class="cv">代管（受託管理）</span></div>`;
-    document.getElementById('taxTotal').textContent='$'+yearly.toLocaleString();
-  }
-  document.getElementById('taxResult').innerHTML=rows;
-}
+/*==================== 物件／稅務（資料改由受保護 API 提供，見 /js/bridge.js） ====================*/
+function renderProps(){ if(typeof window.fgjLoadProps==='function') window.fgjLoadProps(); }
+function calcTax(){ if(typeof window.fgjCalcTax==='function') window.fgjCalcTax(); }
 function openComing(n){openModal(n,`
   <div class="empty"><div class="ei">🚧</div><div style="font-size:13.5px;font-weight:700;color:var(--violet-deep);margin-bottom:8px">${n}</div>
   <div style="font-size:12px;line-height:1.8">此功能規劃開發中，將於近期版本中推出。<br>成為鑽石會員可優先體驗新功能。</div>
