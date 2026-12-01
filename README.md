@@ -42,13 +42,14 @@ npm start
 
 - 前台：http://localhost:3000/app.html
 - 後台：http://localhost:3000/admin（沒登入會自動轉到登入頁）
-- 自動測試：`npm test`（會用暫存資料庫跑 69 項測試，不影響正式資料）
+- 自動測試：`npm test`（會用暫存資料庫跑 78 項測試，不影響正式資料）
 
 本機想試付款流程的話，可以先用測試價格啟動：`PRICES_FILE=./config/prices.test.json npm start`。
 付款時會進入「模擬付款頁」，不會真的扣款。
 
-**第一次啟動時**，系統會用 `ADMIN_EMAIL`／`ADMIN_PASSWORD` 建立管理員帳號（密碼至少 12 碼）。
-建好之後請到後台「設定與密碼」修改密碼，再把 `.env` 裡的 `ADMIN_PASSWORD` 刪掉。
+**只有在資料庫還沒有管理員，而且已設定有效的 `ADMIN_EMAIL`／`ADMIN_PASSWORD`（至少 12 碼）時**，系統才會建立管理員帳號。
+若沒有設定，伺服器仍會啟動，但後台無法登入，日誌會出現不含帳密的提示。
+建好之後請到後台「設定與密碼」修改密碼，再把環境變數裡的 `ADMIN_PASSWORD` 刪掉。
 
 ---
 
@@ -62,7 +63,7 @@ npm start
 | `COOKIE_SECURE` | 用 HTTPS 時設 `true`（production 會自動開啟） |
 | `DB_FILE` | SQLite 檔案位置，預設 `./data/fgj.sqlite` |
 | `SESSION_SECRET` | 選填。沒填的話，系統會自動產生並存在 `data/.server_secret` |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | 只在第一次建立管理員時使用 |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | 只在資料庫沒有管理員時用來建立帳號；未設定就不會自動建立，後台無法登入 |
 | `GEMINI_API_KEY` | **只能放在伺服器**。留空就是「測試模式」，AI 回覆會是模擬文字 |
 | `GEMINI_MODEL` | 預設沿用原版的 `gemini-3.5-flash`，可依 Google 現行的型號名稱調整 |
 | `PRICES_FILE` | 價格設定檔，預設 `./config/prices.json` |

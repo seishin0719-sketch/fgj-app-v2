@@ -10,13 +10,13 @@ let pass = 0, fail = 0;
 function ok(cond, name) { if (cond) { pass++; console.log('  ✅', name); } else { fail++; console.log('  ❌', name); } }
 
 class Client {
-  constructor() { this.jar = {}; this.csrf = null; }
+  constructor(base = BASE) { this.base = base; this.jar = {}; this.csrf = null; }
   cookie() { return Object.entries(this.jar).map(([k, v]) => `${k}=${v}`).join('; '); }
   async req(method, url, body, extra = {}) {
     const h = { Cookie: this.cookie(), ...(extra.headers || {}) };
     if (body !== undefined) h['Content-Type'] = 'application/json';
     if (method !== 'GET' && this.csrf && !extra.noCsrf) h['X-CSRF-Token'] = this.csrf;
-    const r = await fetch(BASE + url, { method, headers: h, body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined, redirect: 'manual' });
+    const r = await fetch(this.base + url, { method, headers: h, body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined, redirect: 'manual' });
     (r.headers.getSetCookie?.() || []).forEach(c => { const [kv] = c.split(';'); const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); if (/Max-Age=0/.test(c)) delete this.jar[k]; else this.jar[k] = v; });
     let data = null; const t = await r.text(); try { data = JSON.parse(t); } catch { data = t; }
     return { status: r.status, data, headers: r.headers };
@@ -30,6 +30,7 @@ class Client {
   const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
   for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+  let srv2, tmp2;
   try {
     console.log('\n[1] 後台未登入不可進入');
     const anon = new Client();
@@ -118,9 +119,13 @@ class Client {
 
     console.log('\n[9] 管理員');
     const ad = new Client(); await ad.session();
+    r = await ad.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: ADMIN_PW }, { noCsrf: true }); ok(r.status === 403, '後台登入沒有 CSRF → 403');
     r = await ad.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: 'wrongpassword1' }); ok(r.status === 401, '管理員錯誤密碼 → 401');
     r = await ad.req('POST', '/api/auth/login', { account: ADMIN_EMAIL, password: ADMIN_PW }); ok(r.status === 403, '管理員不可從前台登入');
-    r = await ad.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: ADMIN_PW }); ok(r.status === 200, '管理員登入成功');
+    r = await ad.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: ADMIN_PW });
+    ok(r.status === 200, '管理員登入成功');
+    const sidCookie = (r.headers.getSetCookie?.() || []).find(c => c.startsWith('fgj_sid=')) || '';
+    ok(/HttpOnly/i.test(sidCookie) && /SameSite=Strict/i.test(sidCookie), '後台 Session Cookie 為 HttpOnly、SameSite=Strict');
     await ad.session();
     r = await ad.req('GET', '/admin'); ok(r.status === 200 && /後台管理系統 v2/.test(r.data), '登入後可開 /admin');
     r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 200 && r.data.members === 1 && r.data.diamond === 1, '儀表板統計正確（1 位會員、1 位鑽石）');
@@ -148,12 +153,35 @@ class Client {
     r = await ad.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: 'hi' }] }); ok(r.status === 403, '管理員帳號不可用會員 AI');
     r = await ad.req('POST', '/api/auth/logout', {}); r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 401, '管理員登出後無法存取');
 
-    console.log('\n[10] 登入暴力破解限制');
-    const bf = new Client(); await bf.session(); let st;
-    for (let i = 0; i < 12; i++) st = (await bf.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: 'guess' + i + 'xxxxxxx' })).status;
-    ok(st === 429, '後台登入連續失敗 → 429');
+    console.log('\n[10] 登入失敗鎖定');
+    const bf = new Client(); await bf.session();
+    let st;
+    for (let i = 0; i < 5; i++) st = (await bf.req('POST', '/api/admin/login', { account: 'attacker@test.local', password: 'guess' + i + 'xxxxxxx' })).status;
+    ok(st === 401, '同一帳號前 5 次錯誤登入 → 401');
+    r = await bf.req('POST', '/api/admin/login', { account: 'attacker@test.local', password: 'guess5xxxxxxx' });
+    ok(r.status === 429, '同一帳號第 6 次失敗 → 鎖定 429');
+    r = await bf.req('POST', '/api/admin/login', { account: 'attacker@test.local', password: ADMIN_PW });
+    ok(r.status === 429, '鎖定期間即使改猜密碼仍拒絕');
+
+    console.log('\n[11] 未設定管理員環境變數時不自動建帳');
+    tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'fgj-'));
+    const PORT2 = PORT + 1, BASE2 = 'http://127.0.0.1:' + PORT2;
+    const env2 = { ...env, PORT: String(PORT2), DB_FILE: path.join(tmp2, 'test.sqlite'), ADMIN_EMAIL: '', ADMIN_PASSWORD: '' };
+    srv2 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env2, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log2 = ''; srv2.stdout.on('data', d => log2 += d); srv2.stderr.on('data', d => log2 += d);
+    let up2 = false;
+    for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE2 + '/api/health')).ok) { up2 = true; break; } } catch {} await new Promise(r => setTimeout(r, 100)); }
+    ok(up2, '未設定管理員環境變數時伺服器仍啟動');
+    ok(/沒有管理員帳號/.test(log2) && /不會自動建立測試帳號/.test(log2), '日誌有不含帳密的安全提示');
+    ok(!log2.includes(ADMIN_PW) && !/已建立管理員帳號：/.test(log2), '日誌不印出密碼或帳號');
+    const c2 = new Client(BASE2); await c2.session();
+    r = await c2.req('POST', '/api/admin/login', { account: 'admin@example.com', password: ADMIN_PW });
+    ok(r.status === 401, '沒有管理員時後台登入失敗');
+    r = await c2.req('GET', '/admin'); ok(r.status === 302, '後台仍需登入');
   } catch (e) { fail++; console.error(e); }
   finally {
+    try { srv2 && srv2.kill(); } catch {}
+    if (tmp2) try { fs.rmSync(tmp2, { recursive: true, force: true }); } catch {}
     srv.kill();
     if (/AQ\.[A-Za-z0-9_-]{20,}|AIza/.test(log)) { fail++; console.log('  ❌ 伺服器日誌含金鑰'); }
     console.log(`\n結果：${pass} 通過，${fail} 失敗`);

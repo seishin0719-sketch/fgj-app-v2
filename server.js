@@ -20,7 +20,7 @@ const PRICES = JSON.parse(fs.readFileSync(path.resolve(__dirname, process.env.PR
 const PLANS = JSON.parse(fs.readFileSync(path.join(__dirname, 'config/plans.json'), 'utf8'));
 const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || 'mock';
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
-const ADMIN_SESSION_TTL_MS = 8 * 3600 * 1000;
+const ADMIN_SESSION_TTL_MS = 4 * 3600 * 1000; // 後台登入有效期上限 4 小時
 const TIER_RANK = { free: 0, gold: 1, diamond: 2 };
 
 if (PROD && PAYMENT_PROVIDER === 'mock') console.warn('[警告] production 環境仍設定 PAYMENT_PROVIDER=mock，付款功能將無法使用。');
@@ -28,6 +28,7 @@ if (PROD && !COOKIE_SECURE) console.warn('[警告] production 必須使用 HTTPS
 
 const db = open(DB_FILE);
 const SERVER_SECRET = loadOrCreateSecret(path.join(path.dirname(DB_FILE), '.server_secret'));
+const loginGuard = S.createLoginGuard(db);
 ensureAdmin();
 
 const app = express();
@@ -131,8 +132,16 @@ function checkLogin(b) {
 }
 
 app.post('/api/auth/login', authLimiter, wrap(async (req, res) => {
-  const u = checkLogin(req.body || {});
-  if (u.role === 'admin') throw S.bad('管理員請由後台登入頁登入', 403);
+  const acc = (req.body || {}).account;
+  loginGuard.assertNotLocked(req.ip, acc);
+  let u;
+  try { u = checkLogin(req.body || {}); }
+  catch (e) { await loginGuard.noteFailure(req.ip, acc); throw e; }
+  if (u.role === 'admin') {
+    await loginGuard.noteFailure(req.ip, acc);
+    throw S.bad('管理員請由後台登入頁登入', 403);
+  }
+  loginGuard.noteSuccess(req.ip, acc);
   db.prepare("UPDATE users SET last_login_at=datetime('now') WHERE id=?").run(u.id);
   startSession(res, u, SESSION_TTL_MS);
   res.json({ user: publicUser(u) });
@@ -299,11 +308,19 @@ app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'views/admin/i
 app.get('/admin/admin.js', (req, res) => res.sendFile(path.join(__dirname, 'views/admin/admin.js')));
 
 app.post('/api/admin/login', adminLoginLimiter, wrap(async (req, res) => {
+  const acc = (req.body || {}).account;
+  loginGuard.assertNotLocked(req.ip, acc);
   let u;
-  try { u = checkLogin(req.body || {}); } catch (e) { audit(null, 'admin.login_failed', null, null, req); throw e; }
-  if (u.role !== 'admin') { audit(u.id, 'admin.login_denied', null, null, req); throw S.bad('帳號或密碼錯誤', 401); }
+  try { u = checkLogin(req.body || {}); }
+  catch (e) { audit(null, 'admin.login_failed', null, null, req); await loginGuard.noteFailure(req.ip, acc); throw e; }
+  if (u.role !== 'admin') {
+    audit(u.id, 'admin.login_denied', null, null, req);
+    await loginGuard.noteFailure(req.ip, acc);
+    throw S.bad('帳號或密碼錯誤', 401);
+  }
+  loginGuard.noteSuccess(req.ip, acc);
   db.prepare("UPDATE users SET last_login_at=datetime('now') WHERE id=?").run(u.id);
-  startSession(res, u, ADMIN_SESSION_TTL_MS);
+  startSession(res, u, ADMIN_SESSION_TTL_MS, { exclusive: true });
   audit(u.id, 'admin.login', null, null, req);
   res.json({ ok: true });
 }));
@@ -500,6 +517,7 @@ app.use((req, res) => res.status(404).send('Not found'));
 app.use((err, req, res, next) => {
   const status = err.status || (err.type === 'entity.parse.failed' ? 400 : 500);
   if (status >= 500 && !err.expose) console.error(err);
+  if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
   res.status(status).json({ error: err.expose || status < 500 ? (err.type === 'entity.parse.failed' ? '資料格式錯誤' : err.message) : '伺服器錯誤，請稍後再試' });
 });
 
@@ -524,8 +542,9 @@ function setCookie(res, name, value, maxAgeMs) {
 }
 function clearCookie(res, name) { res.append('Set-Cookie', `${name}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${COOKIE_SECURE ? '; Secure' : ''}`); }
 
-function startSession(res, user, ttl) {
+function startSession(res, user, ttl, { exclusive = false } = {}) {
   const sid = S.randomToken(32);
+  if (exclusive) db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
   db.prepare('INSERT INTO sessions (id_hash,user_id,csrf,expires_at) VALUES (?,?,?,?)').run(S.sha256(sid), user.id, S.randomToken(24), Date.now() + ttl);
   setCookie(res, 'fgj_sid', sid, ttl);
 }
@@ -592,12 +611,16 @@ function ensureAdmin() {
   const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const pw = process.env.ADMIN_PASSWORD || '';
   if (!email || pw.length < 12 || /請改/.test(pw)) {
-    console.error('[初始化] 尚無管理員帳號。請設定環境變數 ADMIN_EMAIL 與 ADMIN_PASSWORD（至少 12 碼）後重新啟動。');
-    process.exit(1);
+    console.warn('[初始化] 資料庫沒有管理員帳號，且未設定有效的 ADMIN_EMAIL／ADMIN_PASSWORD。後台現在無法登入；請由負責人在主機環境（例如 Render 後台）以遮罩方式設定這兩個環境變數後重新啟動。不會自動建立測試帳號。');
+    return;
   }
-  S.V.email(email); S.V.password(pw);
+  try { S.V.email(email); S.V.password(pw); }
+  catch {
+    console.warn('[初始化] ADMIN_EMAIL 或 ADMIN_PASSWORD 格式不符，未建立管理員。後台現在無法登入。');
+    return;
+  }
   db.prepare("INSERT INTO users (role,name,email,password_hash) VALUES ('admin','管理員',?,?)").run(email, S.hashPassword(pw));
-  console.log('[初始化] 已建立管理員帳號：' + email + '（建議登入後台後立即修改密碼，並從環境變數移除 ADMIN_PASSWORD）');
+  console.log('[初始化] 已建立管理員帳號。請立即登入後台修改密碼，並從環境變數移除 ADMIN_PASSWORD。');
 }
 function loadOrCreateSecret(file) {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
