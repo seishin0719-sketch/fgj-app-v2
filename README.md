@@ -42,7 +42,7 @@ npm start
 
 - 前台：http://localhost:3000/app.html
 - 後台：http://localhost:3000/admin（沒登入會自動轉到登入頁）
-- 自動測試：`npm test`（會用暫存資料庫跑 78 項測試，不影響正式資料）
+- 自動測試：`npm test`（會用暫存資料庫跑 114 項測試，不影響正式資料）
 
 本機想試付款流程的話，可以先用測試價格啟動：`PRICES_FILE=./config/prices.test.json npm start`。
 付款時會進入「模擬付款頁」，不會真的扣款。

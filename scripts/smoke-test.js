@@ -30,7 +30,7 @@ class Client {
   const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
   for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
-  let srv2, tmp2;
+  let srv2, tmp2, srv3, tmp3, srv4, srv5, srv6, srv7;
   try {
     console.log('\n[1] 後台未登入不可進入');
     const anon = new Client();
@@ -178,10 +178,144 @@ class Client {
     r = await c2.req('POST', '/api/admin/login', { account: 'admin@example.com', password: ADMIN_PW });
     ok(r.status === 401, '沒有管理員時後台登入失敗');
     r = await c2.req('GET', '/admin'); ok(r.status === 302, '後台仍需登入');
+
+    console.log('\n[12] 啟動時移除舊測試管理員，保留其他會員資料');
+    const { open } = require('../lib/db');
+    const Sec = require('../lib/security');
+    function seedRetiredAdminDb(file, { extraAdminEmail = null, withAudit = false, failDelete = false } = {}) {
+      const d = open(file);
+      d.prepare("INSERT INTO users (role,name,email,password_hash) VALUES ('admin','測試管理員',?,?)")
+        .run('admin@fgj-test.tw', Sec.hashPassword('OldTestAdmin12345'));
+      const retiredId = d.prepare("SELECT id FROM users WHERE email='admin@fgj-test.tw'").get().id;
+      if (extraAdminEmail) {
+        d.prepare("INSERT INTO users (role,name,email,password_hash) VALUES ('admin','既有管理員',?,?)")
+          .run(extraAdminEmail, Sec.hashPassword('KeepAdmin12345x'));
+      }
+      const mem = d.prepare("INSERT INTO users (role,name,email,phone,password_hash) VALUES ('member','留存會員',?,?,?)")
+        .run('keep@example.com', '0900111222', Sec.hashPassword('abc12345'));
+      d.prepare("INSERT INTO orders (order_no,user_id,plan,cycle,amount,currency,provider,status) VALUES ('KEEP1',?,'gold','monthly',1,'TWD','mock','paid')")
+        .run(mem.lastInsertRowid);
+      if (withAudit) {
+        d.prepare("INSERT INTO audit_log (actor_id,action,target,detail,ip) VALUES (?,'admin.login',null,'seed','127.0.0.1')").run(retiredId);
+        d.prepare("INSERT INTO login_attempts (ip,account,failed_at) VALUES ('127.0.0.1','admin@fgj-test.tw',?)").run(Date.now());
+      }
+      if (failDelete) {
+        d.exec("CREATE TRIGGER fail_delete_retired_admin BEFORE DELETE ON users WHEN lower(OLD.email)='admin@fgj-test.tw' BEGIN SELECT RAISE(ABORT, 'test-forced-delete-failure'); END;");
+      }
+      d.close();
+    }
+    function userEmails(file) {
+      const Database = require('better-sqlite3');
+      const d = new Database(file, { readonly: true });
+      const rows = d.prepare('SELECT email, role FROM users ORDER BY id').all();
+      const orders = d.prepare("SELECT order_no FROM orders WHERE order_no='KEEP1'").all();
+      const audits = d.prepare('SELECT actor_id, action FROM audit_log').all();
+      const attempts = d.prepare("SELECT account FROM login_attempts WHERE lower(account)='admin@fgj-test.tw'").all();
+      d.close();
+      return { emails: rows.map(r => r.email), roles: rows, hasKeepOrder: orders.length === 1, audits, attempts };
+    }
+    async function waitHealth(base) {
+      for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/api/health')).ok) return true; } catch {} await new Promise(r => setTimeout(r, 100)); }
+      return false;
+    }
+
+    tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 'fgj-'));
+    const db3 = path.join(tmp3, 'a.sqlite');
+    seedRetiredAdminDb(db3);
+    const PORT3 = PORT + 2, BASE3 = 'http://127.0.0.1:' + PORT3;
+    const NEW_ADMIN_EMAIL = 'new-admin@test.local', NEW_ADMIN_PW = 'NewAdmin12345x';
+    const env3 = { ...env, PORT: String(PORT3), DB_FILE: db3, ADMIN_EMAIL: NEW_ADMIN_EMAIL, ADMIN_PASSWORD: NEW_ADMIN_PW };
+    srv3 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env3, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log3 = ''; srv3.stdout.on('data', d => log3 += d); srv3.stderr.on('data', d => log3 += d);
+    ok(await waitHealth(BASE3), '有舊測試管理員時伺服器仍啟動');
+    ok(/已移除內建測試管理員帳號及其工作階段/.test(log3), '日誌記錄已移除測試管理員');
+    ok(/已建立管理員帳號/.test(log3), '移除後若沒有其他管理員，依環境變數建立新帳號');
+    ok(!/admin@fgj-test\.tw/.test(log3) && !log3.includes(NEW_ADMIN_PW) && !log3.includes('OldTestAdmin12345') && !log3.includes(NEW_ADMIN_EMAIL), '移除／建帳日誌不印出 email 或密碼');
+    const snap3 = userEmails(db3);
+    ok(!snap3.emails.includes('admin@fgj-test.tw'), '資料庫已沒有舊測試管理員');
+    ok(snap3.emails.includes('keep@example.com') && snap3.hasKeepOrder, '其他會員與其訂單仍在');
+    ok(snap3.emails.includes(NEW_ADMIN_EMAIL), '新環境變數帳號已建立');
+    const c3 = new Client(BASE3); await c3.session();
+    r = await c3.req('POST', '/api/admin/login', { account: 'admin@fgj-test.tw', password: 'OldTestAdmin12345' });
+    ok(r.status === 401, '舊測試管理員無法再登入');
+    r = await c3.req('POST', '/api/admin/login', { account: NEW_ADMIN_EMAIL, password: NEW_ADMIN_PW });
+    ok(r.status === 200, '新環境變數帳號可登入');
+    srv3.kill(); srv3 = null;
+
+    const db4 = path.join(tmp3, 'b.sqlite');
+    seedRetiredAdminDb(db4);
+    const PORT4 = PORT + 3, BASE4 = 'http://127.0.0.1:' + PORT4;
+    const env4 = { ...env, PORT: String(PORT4), DB_FILE: db4, ADMIN_EMAIL: '', ADMIN_PASSWORD: '' };
+    srv4 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env4, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log4 = ''; srv4.stdout.on('data', d => log4 += d); srv4.stderr.on('data', d => log4 += d);
+    ok(await waitHealth(BASE4), '移除舊測試管理員且未設環境變數時伺服器仍啟動');
+    ok(/已移除內建測試管理員帳號及其工作階段/.test(log4), '日誌記錄已移除測試管理員（無環境變數）');
+    ok(/沒有管理員帳號/.test(log4) && !/已建立管理員帳號/.test(log4), '環境變數無效時不建帳，並有安全提示');
+    srv4.kill();
+    const snap4 = userEmails(db4);
+    ok(!snap4.emails.includes('admin@fgj-test.tw'), '無環境變數時舊測試管理員仍會被移除');
+    ok(!snap4.roles.some(r => r.role === 'admin'), '環境變數無效時不會新建管理員');
+    ok(snap4.emails.includes('keep@example.com') && snap4.hasKeepOrder, '無環境變數時其他會員與訂單仍在');
+    ok(!/admin@fgj-test\.tw/.test(log4) && !log4.includes('OldTestAdmin12345'), '無環境變數的日誌也不印出 email 或密碼');
+
+    const db5 = path.join(tmp3, 'c.sqlite');
+    seedRetiredAdminDb(db5, { extraAdminEmail: 'keep-admin@test.local' });
+    const PORT5 = PORT + 4, BASE5 = 'http://127.0.0.1:' + PORT5;
+    const env5 = { ...env, PORT: String(PORT5), DB_FILE: db5, ADMIN_EMAIL: NEW_ADMIN_EMAIL, ADMIN_PASSWORD: NEW_ADMIN_PW };
+    srv5 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env5, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log5 = ''; srv5.stdout.on('data', d => log5 += d); srv5.stderr.on('data', d => log5 += d);
+    ok(await waitHealth(BASE5), '另有其他管理員時伺服器仍啟動');
+    const snap5 = userEmails(db5);
+    ok(!snap5.emails.includes('admin@fgj-test.tw'), '即使已有其他管理員，舊測試帳號仍會被移除');
+    ok(snap5.emails.includes('keep-admin@test.local') && !snap5.emails.includes(NEW_ADMIN_EMAIL), '其他管理員保留，且不再依環境變數多建一個');
+    ok(snap5.emails.includes('keep@example.com') && snap5.hasKeepOrder, '有其他管理員時會員與訂單仍在');
+    const c5 = new Client(BASE5); await c5.session();
+    r = await c5.req('POST', '/api/admin/login', { account: 'keep-admin@test.local', password: 'KeepAdmin12345x' });
+    ok(r.status === 200, '既有的非測試管理員仍可登入');
+    srv5.kill();
+
+    const db6 = path.join(tmp3, 'd.sqlite');
+    seedRetiredAdminDb(db6, { withAudit: true });
+    const PORT6 = PORT + 5, BASE6 = 'http://127.0.0.1:' + PORT6;
+    const env6 = { ...env, PORT: String(PORT6), DB_FILE: db6, ADMIN_EMAIL: NEW_ADMIN_EMAIL, ADMIN_PASSWORD: NEW_ADMIN_PW };
+    srv6 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env6, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log6 = ''; srv6.stdout.on('data', d => log6 += d); srv6.stderr.on('data', d => log6 += d);
+    ok(await waitHealth(BASE6), '舊測試管理員有稽核紀錄時伺服器仍啟動');
+    ok(/已移除內建測試管理員帳號及其工作階段/.test(log6), '有稽核紀錄時仍會移除舊測試管理員');
+    ok(/已建立管理員帳號/.test(log6), '有稽核紀錄且移除成功後依環境變數建立新帳號');
+    const snap6 = userEmails(db6);
+    ok(!snap6.emails.includes('admin@fgj-test.tw') && snap6.emails.includes(NEW_ADMIN_EMAIL), '有稽核紀錄時舊帳號已移除、新帳號已建立');
+    ok(snap6.emails.includes('keep@example.com') && snap6.hasKeepOrder, '有稽核紀錄時其他會員與訂單仍在');
+    ok(snap6.audits.length === 1 && snap6.audits[0].actor_id == null && snap6.audits[0].action === 'admin.login', '該帳號的稽核列保留，actor_id 改為空');
+    ok(snap6.attempts.length === 0, '該帳號的登入嘗試紀錄已清除');
+    ok(!/admin@fgj-test\.tw/.test(log6) && !log6.includes(NEW_ADMIN_PW) && !log6.includes(NEW_ADMIN_EMAIL), '有稽核紀錄時日誌仍不印出 email 或密碼');
+    srv6.kill();
+
+    const db7 = path.join(tmp3, 'e.sqlite');
+    seedRetiredAdminDb(db7, { failDelete: true });
+    const PORT7 = PORT + 6, BASE7 = 'http://127.0.0.1:' + PORT7;
+    const env7 = { ...env, PORT: String(PORT7), DB_FILE: db7, ADMIN_EMAIL: NEW_ADMIN_EMAIL, ADMIN_PASSWORD: NEW_ADMIN_PW };
+    srv7 = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: env7, stdio: ['ignore', 'pipe', 'pipe'] });
+    let log7 = ''; srv7.stdout.on('data', d => log7 += d); srv7.stderr.on('data', d => log7 += d);
+    ok(await waitHealth(BASE7), '移除失敗時伺服器仍啟動');
+    ok(/移除內建測試管理員失敗，已略過/.test(log7), '移除失敗時只印安全訊息');
+    ok(!/test-forced-delete-failure/.test(log7) && !/admin@fgj-test\.tw/.test(log7) && !log7.includes(NEW_ADMIN_PW), '移除失敗時日誌不含原始錯誤、email 或密碼');
+    ok(!/已移除內建測試管理員帳號及其工作階段/.test(log7), '移除失敗時不會印成功訊息');
+    const snap7 = userEmails(db7);
+    ok(snap7.emails.includes('admin@fgj-test.tw'), '移除失敗時交易回滾，舊測試管理員仍在');
+    ok(!snap7.emails.includes(NEW_ADMIN_EMAIL), '移除失敗且舊管理員仍在時，ensureAdmin 照常執行但不另建帳');
+    ok(snap7.emails.includes('keep@example.com') && snap7.hasKeepOrder, '移除失敗時其他會員與訂單仍在');
+    srv7.kill();
   } catch (e) { fail++; console.error(e); }
   finally {
     try { srv2 && srv2.kill(); } catch {}
+    try { srv3 && srv3.kill(); } catch {}
+    try { srv4 && srv4.kill(); } catch {}
+    try { srv5 && srv5.kill(); } catch {}
+    try { srv6 && srv6.kill(); } catch {}
+    try { srv7 && srv7.kill(); } catch {}
     if (tmp2) try { fs.rmSync(tmp2, { recursive: true, force: true }); } catch {}
+    if (tmp3) try { fs.rmSync(tmp3, { recursive: true, force: true }); } catch {}
     srv.kill();
     if (/AQ\.[A-Za-z0-9_-]{20,}|AIza/.test(log)) { fail++; console.log('  ❌ 伺服器日誌含金鑰'); }
     console.log(`\n結果：${pass} 通過，${fail} 失敗`);

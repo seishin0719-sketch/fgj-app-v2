@@ -21,6 +21,7 @@ const PLANS = JSON.parse(fs.readFileSync(path.join(__dirname, 'config/plans.json
 const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || 'mock';
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 const ADMIN_SESSION_TTL_MS = 4 * 3600 * 1000; // 後台登入有效期上限 4 小時
+const RETIRED_TEST_ADMIN_EMAIL = 'admin@fgj-test.tw';
 const TIER_RANK = { free: 0, gold: 1, diamond: 2 };
 
 if (PROD && PAYMENT_PROVIDER === 'mock') console.warn('[警告] production 環境仍設定 PAYMENT_PROVIDER=mock，付款功能將無法使用。');
@@ -29,6 +30,7 @@ if (PROD && !COOKIE_SECURE) console.warn('[警告] production 必須使用 HTTPS
 const db = open(DB_FILE);
 const SERVER_SECRET = loadOrCreateSecret(path.join(path.dirname(DB_FILE), '.server_secret'));
 const loginGuard = S.createLoginGuard(db);
+removeRetiredTestAdmin();
 ensureAdmin();
 
 const app = express();
@@ -605,6 +607,31 @@ function startOfTaipeiDay(ms) { const off = 8 * 3600e3; return Math.floor((ms + 
 function audit(actorId, action, target, detail, req) {
   db.prepare('INSERT INTO audit_log (actor_id,action,target,detail,ip) VALUES (?,?,?,?,?)').run(actorId, action, target, detail, req ? req.ip : null);
 }
+// 僅移除已知的內建測試管理員（email 固定為 RETIRED_TEST_ADMIN_EMAIL）；其工作階段與該帳號自己的使用紀錄一併刪除，不動其他會員或他們的訂單。
+// audit_log.actor_id 沒有 FK，但為保留稽核列、避免日後加上 FK 時刪除失敗，只把該帳號的 actor_id 設為 NULL。
+// 失敗時整筆交易回滾，只印安全訊息，不讓啟動中斷。
+function removeRetiredTestAdmin() {
+  try {
+    const u = db.prepare('SELECT id FROM users WHERE lower(email)=?').get(RETIRED_TEST_ADMIN_EMAIL);
+    if (!u) return;
+    db.transaction(() => {
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM ai_usage WHERE user_id=?').run(u.id);
+      db.prepare('DELETE FROM bookings WHERE user_id=?').run(u.id);
+      const nos = db.prepare('SELECT order_no FROM orders WHERE user_id=?').all(u.id);
+      const delEv = db.prepare('DELETE FROM payment_events WHERE order_no=?');
+      for (const o of nos) delEv.run(o.order_no);
+      db.prepare('DELETE FROM orders WHERE user_id=?').run(u.id);
+      db.prepare('UPDATE audit_log SET actor_id=NULL WHERE actor_id=?').run(u.id);
+      db.prepare('DELETE FROM login_attempts WHERE lower(account)=?').run(RETIRED_TEST_ADMIN_EMAIL);
+      db.prepare('DELETE FROM users WHERE id=? AND lower(email)=?').run(u.id, RETIRED_TEST_ADMIN_EMAIL);
+    })();
+    console.log('[初始化] 已移除內建測試管理員帳號及其工作階段。');
+  } catch {
+    console.warn('[初始化] 移除內建測試管理員失敗，已略過');
+  }
+}
+
 function ensureAdmin() {
   const has = db.prepare("SELECT COUNT(*) c FROM users WHERE role='admin'").get().c;
   if (has) return;
