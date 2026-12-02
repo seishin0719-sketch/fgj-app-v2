@@ -435,7 +435,15 @@ admin.get('/members', (req, res) => {
   if (['free', 'gold', 'diamond'].includes(tier)) { sql += ' AND tier=?'; args.push(tier); }
   if (['active', 'disabled'].includes(status)) { sql += ' AND status=?'; args.push(status); }
   sql += ' ORDER BY id DESC LIMIT 500';
-  res.json({ members: db.prepare(sql).all(...args).map(m => ({ ...m, email: S.maskEmail(m.email), phone: S.maskPhone(m.phone), effectiveTier: effectiveTier(m) })) });
+  const members = db.prepare(sql).all(...args).map(m => ({ ...m, effectiveTier: effectiveTier(m) }));
+  // 後台僅管理員可進，列表改回明文 Email／手機；進入／搜尋會員管理時留一筆稽核（不含個資本文，只記篩選條件與筆數）。
+  audit(req.user.id, 'member.list_pii', 'members', JSON.stringify({
+    q: String(q).slice(0, 50),
+    tier: String(tier).slice(0, 20),
+    status: String(status).slice(0, 20),
+    count: members.length
+  }), req);
+  res.json({ members });
 });
 admin.post('/members/:id/reveal', wrap(async (req, res) => {
   const id = S.V.id(req.params.id);

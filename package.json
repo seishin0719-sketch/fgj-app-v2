@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/smoke-test.js && node --test scripts/ai-payload.test.js scripts/chat-format.test.js scripts/disclaimer.test.js scripts/daily-reports.test.js scripts/prices-frontend.test.js scripts/tools-gate.test.js scripts/retention.test.js scripts/refund-link.test.js scripts/privacy-facts.test.js scripts/legal-content.test.js scripts/manual-pay.test.js scripts/g7-expiry.test.js",
+    "test": "node scripts/smoke-test.js && node --test scripts/ai-payload.test.js scripts/chat-format.test.js scripts/disclaimer.test.js scripts/daily-reports.test.js scripts/prices-frontend.test.js scripts/tools-gate.test.js scripts/retention.test.js scripts/refund-link.test.js scripts/privacy-facts.test.js scripts/legal-content.test.js scripts/manual-pay.test.js scripts/g7-expiry.test.js scripts/admin-unmask.test.js",
     "build:frontend": "python3 scripts/build-frontend.py"
   },
   "license": "UNLICENSED",

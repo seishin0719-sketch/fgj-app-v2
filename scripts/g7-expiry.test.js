@@ -52,7 +52,11 @@ async function admin(base) {
 const dayStr = (n) => new Date(Date.now() + n * 86400e3 + 8 * 3600e3).toISOString().slice(0, 10);
 async function memberId(ad, email) {
   const r = await ad.req('GET', '/api/admin/members');
-  // 列表 email 遮罩，改用 name＋序號不可靠；用 reveal 比對成本高，直接取最後建立者
+  if (email) {
+    const m = r.data.members.find(x => x.email === email);
+    if (!m) throw new Error('找不到會員 ' + email);
+    return m.id;
+  }
   return r.data.members.sort((a, b) => b.id - a.id)[0].id;
 }
 async function setTier(ad, id, tier, days) { return ad.req('PATCH', `/api/admin/members/${id}`, { tier, tier_expires_at: dayStr(days), reason: '測試設定' }); }

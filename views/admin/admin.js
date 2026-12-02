@@ -36,7 +36,7 @@
     async members() {
       return `<div class="cd"><div class="bar"><input id="mq" placeholder="搜尋姓名／Email／手機"><select id="mt"><option value="">全部等級</option><option value="free">免費</option><option value="gold">金牌</option><option value="diamond">鑽石</option></select>
         <select id="ms"><option value="">全部狀態</option><option value="active">啟用</option><option value="disabled">停用</option></select><button class="btn btn-p" data-act="msearch">搜尋</button></div>
-        <div class="note">為保護個資，Email 與手機預設遮罩；點「查看完整」會留下操作紀錄。</div><div id="mlist">載入中…</div></div>`;
+        <div class="note">Email 與手機為完整資料，僅管理員可見；進入或搜尋本頁會留下操作紀錄。</div><div id="mlist">載入中…</div></div>`;
     },
     async orders() {
       const d = await api('GET', '/orders');
@@ -124,7 +124,7 @@
     $('mlist').innerHTML = `<table><thead><tr><th>姓名</th><th>Email／手機</th><th>身份</th><th>等級</th><th>到期</th><th>狀態</th><th>註冊</th><th></th></tr></thead><tbody>
       ${d.members.map((m, i) => `<tr><td>${esc(m.name)}</td><td id="pii-${m.id}">${esc(m.email)}<br>${esc(m.phone)}</td><td>${esc(m.identity)}</td><td>${tierTag(m.effectiveTier)}${m.tier !== m.effectiveTier ? '<br><small>（' + esc(TIER[m.tier]) + '已過期）</small>' : ''}</td>
         <td>${m.tier_expires_at ? esc(twDate(m.tier_expires_at)) : '—'}</td><td>${m.status === 'active' ? '<span class="tg tg-ok">啟用</span>' : '<span class="tg tg-bad">停用</span>'}</td><td>${esc(twDate(m.created_at))}</td>
-        <td><button class="btn btn-o btn-s" data-act="mreveal" data-id="${m.id}">查看完整</button> <button class="btn btn-o btn-s" data-act="medit" data-i="${i}">調整</button></td></tr>`).join('') || '<tr><td colspan="8">尚無會員</td></tr>'}</tbody></table>`;
+        <td><button class="btn btn-o btn-s" data-act="medit" data-i="${i}">調整</button></td></tr>`).join('') || '<tr><td colspan="8">尚無會員</td></tr>'}</tbody></table>`;
   }
   const tierSel = (id, v) => `<select id="${id}">${['free', 'gold', 'diamond'].map(t => `<option value="${t}" ${t === v ? 'selected' : ''}>${TIER[t]}</option>`).join('')}</select>`;
   function kbForm(a) {
@@ -176,7 +176,6 @@
     const a = b.dataset.act, id = b.dataset.id, i = b.dataset.i;
     const A = {
       msearch: () => loadMembers(),
-      mreveal: async () => { const reason = prompt('查看完整個資的原因（會記錄）：'); if (!reason) return; const d = await api('POST', `/members/${id}/reveal`, { reason }); $('pii-' + id).textContent = d.email + ' ／ ' + d.phone; },
       medit: () => { const m = window.__mem[i]; modal(`<h3>調整會員：${esc(m.name)}</h3><label>等級</label>${tierSel('f-tier', m.tier)}<label>到期日（台北）</label><input type="date" id="f-exp" value="${esc(twDate(m.tier_expires_at))}">
           <label>狀態</label><select id="f-st"><option value="active" ${m.status === 'active' ? 'selected' : ''}>啟用</option><option value="disabled" ${m.status === 'disabled' ? 'selected' : ''}>停用</option></select>
           <label>調整原因（會記錄）</label><input id="f-reason" maxlength="200"><div class="row"><button class="btn btn-p" data-act="msave" data-id="${m.id}">儲存</button><button class="btn btn-o" data-act="close">取消</button></div><div class="err" id="f-err"></div>`); },

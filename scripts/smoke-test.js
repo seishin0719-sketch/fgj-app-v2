@@ -170,8 +170,8 @@ class Client {
     r = await ad.req('GET', '/admin'); ok(r.status === 200 && /後台管理系統 v2/.test(r.data), '登入後可開 /admin');
     r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 200 && r.data.members === 1 && r.data.diamond === 1, '儀表板統計正確（1 位會員、1 位鑽石）');
     r = await ad.req('GET', '/api/admin/members'); const mem = r.data.members[0];
-    ok(mem && mem.email.includes('***') && mem.phone.includes('*') && !('password_hash' in mem), '會員列表遮罩 Email／手機，不回傳密碼雜湊');
-    r = await ad.req('POST', `/api/admin/members/${mem.id}/reveal`, { reason: '客服核對' }); ok(r.data.email === 't1@example.com', '查看完整個資（留紀錄）');
+    ok(mem && mem.email === 't1@example.com' && mem.phone === '0900000001' && !mem.email.includes('*') && !mem.phone.includes('*') && !('password_hash' in mem), '會員列表明文顯示 Email／手機，不回傳密碼雜湊');
+    r = await ad.req('POST', `/api/admin/members/${mem.id}/reveal`, { reason: '客服核對' }); ok(r.data.email === 't1@example.com' && r.data.phone === '0900000001', '單筆查看 API 仍可用並回傳完整個資（留紀錄）');
     r = await ad.req('PATCH', `/api/admin/members/${mem.id}`, { tier: 'gold', tier_expires_at: null }); ok(r.status === 400, '付費等級未給到期日 → 400');
     r = await ad.req('GET', '/api/admin/orders'); ok(r.data.orders.length === 3, '訂單列表 3 筆');
     r = await ad.req('GET', '/api/admin/revenue'); ok(r.data.total === 1 + 20 && r.data.count === 2, '營收報表 = 已付款訂單加總（測試價 1+20）');
@@ -234,7 +234,7 @@ class Client {
     ok(drLogs.every(l => !String(l.detail || '').includes(xssBody) && !String(l.detail || '').includes('<script>')), '操作紀錄不寫入日報內文');
     r = await ad.req('DELETE', `/api/admin/daily-reports/${rid}`); ok(r.status === 200, '刪除日報');
 
-    r = await ad.req('GET', '/api/admin/audit'); ok(r.data.logs.some(l => l.action === 'member.reveal_pii') && r.data.logs.some(l => l.action === 'order.paid_webhook'), '操作紀錄含個資查看與付款入帳');
+    r = await ad.req('GET', '/api/admin/audit'); ok(r.data.logs.some(l => l.action === 'member.list_pii') && r.data.logs.some(l => l.action === 'member.reveal_pii') && r.data.logs.some(l => l.action === 'order.paid_webhook'), '操作紀錄含會員列表檢視、單筆查看與付款入帳');
     r = await ad.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: 'hi' }] }); ok(r.status === 403, '管理員帳號不可用會員 AI');
     r = await ad.req('POST', '/api/auth/logout', {}); r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 401, '管理員登出後無法存取');
 
