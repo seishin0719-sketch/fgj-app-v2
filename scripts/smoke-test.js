@@ -142,6 +142,12 @@ class Client {
     await m.req('POST', `/api/pay/mock/${o2}/complete`, { result: 'paid' });
     r = await m.req('GET', '/api/me'); ok(r.data.user.tier === 'diamond', '付款後升級鑽石');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: '2020-01-01', slot: '13:00-13:30', summary: '測試預約內容' }); ok(r.status === 400, '過去日期 → 400');
+    ok(r.data && r.data.error === '預約時間必須是明天之後，當天不能預約', '過去日期錯誤文案為「當天不能預約」');
+    const taipeiToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const g = typ => taipeiToday.find(p => p.type === typ).value;
+    const todayYmd = g('year') + '-' + g('month') + '-' + g('day');
+    r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: todayYmd, slot: '13:00-13:30', summary: '測試預約內容' });
+    ok(r.status === 400 && r.data.error === '預約時間必須是明天之後，當天不能預約', '當天日期 → 400 且文案正確');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: '2099-01-01', slot: '03:00-04:00', summary: '測試預約內容' }); ok(r.status === 400, '不存在時段 → 400');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: '2099-01-01', slot: '09:00-09:30', summary: '測試預約內容' }); ok(r.status === 400, '不在清單的上午時段 09:00-09:30 → 400');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '租金／欠租糾紛', date: '2099-01-01', slot: '13:00-13:30', summary: '房客欠租三個月<script>alert(1)</script>' }); ok(r.status === 200, '鑽石會員預約成功');

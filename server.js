@@ -14,6 +14,8 @@ const legal = require('./lib/legal-copy');
 const legalPages = require('./lib/legal-pages');
 const dailyReports = require('./lib/daily-reports');
 const manualPay = require('./lib/manual-pay');
+const clock = require('./lib/clock');
+const taipeiCal = require('./public/js/taipei-calendar.js');
 
 // ---------- 設定 ----------
 loadDotEnv(path.join(__dirname, '.env'));
@@ -333,8 +335,8 @@ app.post('/api/bookings', requireMember, wrap(async (req, res) => {
   const date = S.V.date(b.date);
   const slot = S.V.oneOf(b.slot, PLANS.bookingSlots, '時段');
   const summary = S.V.str(b.summary, { min: 5, max: 1000, name: '問題簡述' });
-  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-  if (date <= today) throw S.bad('請選擇明天以後的日期');
+  // 以臺北時間判斷「今天」；當天與過去日期都擋下。已存在的當天預約不會在此刪除。
+  if (!taipeiCal.isBookableDate(date, clock.now())) throw S.bad(taipeiCal.MSG_TODAY);
   const open = db.prepare("SELECT COUNT(*) c FROM bookings WHERE user_id=? AND status IN ('pending','confirmed')").get(req.user.id).c;
   if (open >= 5) throw S.bad('您已有 5 筆待處理預約，請等候確認');
   const no = 'BK' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(2).toString('hex').toUpperCase();

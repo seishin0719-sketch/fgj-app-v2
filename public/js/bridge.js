@@ -254,11 +254,47 @@
   }
 
   // ---------- 鑽石預約 ----------
+  // 以臺北時間判斷「今天」；已存在的當天預約仍會列在「我的預約」，不刪、不隱藏。
+  function fgjNow() { return (typeof window.__fgjNow === 'number') ? window.__fgjNow : Date.now(); }
+  function bookingCal() { return window.fgjTaipeiCalendar; }
+  function setBookingDateError(on) {
+    const err = $('bkDateError');
+    if (!err) return;
+    if (on) { err.textContent = bookingCal().MSG_TODAY; err.style.display = ''; }
+    else { err.textContent = ''; err.style.display = 'none'; }
+  }
+  function syncBookingDate(opts) {
+    const cal = bookingCal();
+    const el = $('bkDate');
+    if (!el || !cal) return false;
+    const min = cal.minBookableDate(fgjNow());
+    el.min = min;
+    const blocked = !!(el.value && el.value < min);
+    if (blocked) {
+      el.value = '';
+      if (opts && opts.warn) {
+        toast(cal.MSG_TODAY);
+        setBookingDateError(true);
+      }
+    }
+    return blocked;
+  }
+  window.syncBookingDate = syncBookingDate;
   window.submitBooking = async function () {
     if (!ME) { toast('請先登入'); go('sc-login'); return; }
+    const cal = bookingCal();
+    const date = $('bkDate') && $('bkDate').value;
+    if (!date) { toast('請選擇希望日期'); return; }
+    if (syncBookingDate({ warn: true })) return;
+    if (cal && !cal.isBookableDate(date, fgjNow())) {
+      toast(cal.MSG_TODAY);
+      setBookingDateError(true);
+      return;
+    }
     try {
       const r = await api('POST', '/api/bookings', { type: $('bkType').value, category: $('bkCat').value, date: $('bkDate').value, slot: $('bkSlot').value, summary: $('bkSummary').value });
       $('bkSummary').value = '';
+      setBookingDateError(false);
       toast('預約申請已送出（編號 ' + r.booking_no + '），將由專人聯繫確認 ✓');
       loadMyBookings();
     } catch (e) { toast(e.message); }
@@ -274,6 +310,14 @@
     } catch (_) {}
   }
   function fillSelect(id, list) { const s = $(id); if (s && list) s.innerHTML = list.map(v => `<option>${esc(v)}</option>`).join(''); }
+  (function bindBookingDate() {
+    const el = $('bkDate');
+    if (!el || el.dataset.nextdayBound) return;
+    el.dataset.nextdayBound = '1';
+    el.addEventListener('input', function () { syncBookingDate({ warn: true }); });
+    el.addEventListener('change', function () { syncBookingDate({ warn: true }); });
+  })();
+
 
   // ---------- 每日報（前台只讀已發布） ----------
   let dailyLimit = 20;
@@ -428,8 +472,7 @@
       window.FGJ_PRICES = { currency: CFG.currency, plans: CFG.plans };
       applyLegalCopy();
       fillSelect('bkType', CFG.booking.types); fillSelect('bkCat', CFG.booking.categories); fillSelect('bkSlot', CFG.booking.slots);
-      const tomorrow = new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice(0, 10);
-      if ($('bkDate')) $('bkDate').min = tomorrow;
+      syncBookingDate({ warn: false });
       await refreshSession();
       const q = new URLSearchParams(location.search);
       const deep = q.get('screen') || q.get('s') || (location.hash || '').replace(/^#\/?/, '');
