@@ -13,6 +13,7 @@ const payments = require('./lib/payments');
 const legal = require('./lib/legal-copy');
 const legalPages = require('./lib/legal-pages');
 const dailyReports = require('./lib/daily-reports');
+const manualPay = require('./lib/manual-pay');
 
 // ---------- 設定 ----------
 loadDotEnv(path.join(__dirname, '.env'));
@@ -22,15 +23,28 @@ const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true' || PROD;
 const DB_FILE = path.resolve(__dirname, process.env.DB_FILE || './data/fgj.sqlite');
 const PRICES = JSON.parse(fs.readFileSync(path.resolve(__dirname, process.env.PRICES_FILE || './config/prices.json'), 'utf8'));
 const PLANS = JSON.parse(fs.readFileSync(path.join(__dirname, 'config/plans.json'), 'utf8'));
-const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || 'mock';
+// 金流模式（由設定決定，預設 manual＝人工收款）：
+//  - manual：建立待付款訂單並顯示人工請款說明；訂單只能由後台管理員「人工對帳」改為已付款。
+//  - mock：模擬付款，只供本機／測試。必須同時設定 ALLOW_MOCK_PAYMENT=true 且非 production 才會生效；
+//          只設 PAYMENT_PROVIDER=mock 一律退回 manual（避免環境變數殘留造成免費升級）。
+//  - ecpay／newebpay：尚未實作。
+const REQUESTED_PROVIDER = String(process.env.PAYMENT_PROVIDER || 'manual').trim().toLowerCase();
+const MOCK_ALLOWED = process.env.ALLOW_MOCK_PAYMENT === 'true' && process.env.NODE_ENV !== 'production';
+const KNOWN_PROVIDERS = ['manual', 'mock', 'ecpay', 'newebpay'];
+const PAYMENT_PROVIDER = !KNOWN_PROVIDERS.includes(REQUESTED_PROVIDER) ? 'manual'
+  : (REQUESTED_PROVIDER === 'mock' && !MOCK_ALLOWED) ? 'manual' : REQUESTED_PROVIDER;
+const MOCK_PAY_ENABLED = PAYMENT_PROVIDER === 'mock';
+const MANUAL_PAY_INFO = manualPay.payInfoFromEnv(process.env);
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 const ADMIN_SESSION_TTL_MS = 4 * 3600 * 1000; // 後台登入有效期上限 4 小時
 const RETIRED_TEST_ADMIN_EMAIL = 'admin@fgj-test.tw';
 const TIER_RANK = { free: 0, gold: 1, diamond: 2 };
 
-if (PROD && PAYMENT_PROVIDER === 'mock') console.warn('[警告] production 環境仍設定 PAYMENT_PROVIDER=mock，付款功能將無法使用。');
+if (REQUESTED_PROVIDER !== PAYMENT_PROVIDER) console.warn(`[警告] PAYMENT_PROVIDER=${KNOWN_PROVIDERS.includes(REQUESTED_PROVIDER) ? REQUESTED_PROVIDER : '（未知值）'} 未啟用（模擬金流需 ALLOW_MOCK_PAYMENT=true 且非 production），已改用人工收款（manual）。`);
+if (PAYMENT_PROVIDER === 'manual' && !MANUAL_PAY_INFO) console.warn('[警告] 人工收款模式但 MANUAL_PAY_INFO 未設定：會員會看到「匯款資訊尚未設定，請聯絡客服」。');
 if (PROD && !COOKIE_SECURE) console.warn('[警告] production 必須使用 HTTPS 與 COOKIE_SECURE=true');
 
+console.log(`[初始化] 資料庫位於 /var/data 掛載磁碟下：${DB_FILE.startsWith('/var/data/') ? '是' : '否'}`); // 只印是／否，不印路徑
 const db = open(DB_FILE);
 const SERVER_SECRET = loadOrCreateSecret(path.join(path.dirname(DB_FILE), '.server_secret'));
 const loginGuard = S.createLoginGuard(db);
@@ -100,6 +114,7 @@ app.get('/api/config', (req, res) => {
     tiers: Object.fromEntries(Object.entries(PLANS.tiers).map(([k, t]) => [k, { label: t.label, aiPerDay: t.aiPerDay, booking: t.booking }])),
     booking: { slots: PLANS.bookingSlots, types: PLANS.bookingTypes, categories: PLANS.bookingCategories },
     paymentProvider: PAYMENT_PROVIDER,
+    manualPayConfigured: PAYMENT_PROVIDER === 'manual' ? !!MANUAL_PAY_INFO : undefined,
     legal: legal.publicCopy()
   });
 });
@@ -215,13 +230,14 @@ app.post('/api/orders', requireMember, wrap(async (req, res) => {
       .run(orderNo, req.user.id, plan, cycle, amount, PRICES.currency, PAYMENT_PROVIDER);
     order = db.prepare('SELECT * FROM orders WHERE order_no=?').get(orderNo);
   }
-  const checkout = provider.createCheckout(order, { baseUrl: process.env.PUBLIC_BASE_URL });
+  const checkout = provider.createCheckout(order, { baseUrl: process.env.PUBLIC_BASE_URL, payInfo: MANUAL_PAY_INFO });
   res.json({ order: { order_no: order.order_no, plan, cycle, amount, status: order.status }, checkout });
 }));
 
 app.post('/api/payments/webhook/:provider', wrap(async (req, res) => {
   const name = req.params.provider;
-  if (name !== PAYMENT_PROVIDER) return res.status(404).send('not found');
+  // 人工收款模式沒有金流通知：任何 webhook 一律 404，訂單只能由後台管理員人工對帳
+  if (PAYMENT_PROVIDER === 'manual' || name !== PAYMENT_PROVIDER) return res.status(404).send('not found');
   const p = payments.get(name);
   const r = p.parseWebhook(req);
   db.prepare('INSERT INTO payment_events (provider,order_no,verified,payload) VALUES (?,?,?,?)').run(name, r.orderNo || null, r.verified ? 1 : 0, String(r.raw).slice(0, 4000));
@@ -234,6 +250,8 @@ app.post('/api/payments/webhook/:provider', wrap(async (req, res) => {
 }));
 
 function markPaid(order, tradeNo, actorId, req) {
+  // 人工收款模式：只有後台管理員（有 actorId）可標記已付款；金流通知路徑（actorId=null）一律拒絕
+  if (PAYMENT_PROVIDER === 'manual' && !actorId) return false;
   const tx = db.transaction(() => {
     const cur = db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
     if (cur.status === 'paid') return false; // 冪等：重複通知不重複加值
@@ -254,19 +272,19 @@ function markPaid(order, tradeNo, actorId, req) {
   return changed;
 }
 
-// 模擬付款頁（僅非 production 且 PAYMENT_PROVIDER=mock）
+// 模擬付款頁（僅 PAYMENT_PROVIDER=mock 且 ALLOW_MOCK_PAYMENT=true 且非 production；其餘一律 404）
 app.get('/pay/mock/:orderNo', strictCsp, (req, res) => {
-  if (PROD || PAYMENT_PROVIDER !== 'mock') return res.status(404).send('Not found');
+  if (!MOCK_PAY_ENABLED) return res.status(404).send('Not found');
   res.sendFile(path.join(__dirname, 'views/mock-pay.html'));
 });
 app.get('/api/pay/mock/:orderNo', requireMember, (req, res) => {
-  if (PROD || PAYMENT_PROVIDER !== 'mock') return res.status(404).json({ error: 'not found' });
+  if (!MOCK_PAY_ENABLED) return res.status(404).json({ error: 'not found' });
   const o = db.prepare('SELECT order_no,plan,cycle,amount,status FROM orders WHERE order_no=? AND user_id=?').get(req.params.orderNo, req.user.id);
   if (!o) return res.status(404).json({ error: '找不到訂單' });
   res.json({ order: o });
 });
 app.post('/api/pay/mock/:orderNo/complete', requireMember, wrap(async (req, res) => {
-  if (PROD || PAYMENT_PROVIDER !== 'mock') return res.status(404).json({ error: 'not found' });
+  if (!MOCK_PAY_ENABLED) return res.status(404).json({ error: 'not found' });
   const o = db.prepare('SELECT * FROM orders WHERE order_no=? AND user_id=?').get(req.params.orderNo, req.user.id);
   if (!o) throw S.bad('找不到訂單', 404);
   const result = req.body?.result === 'fail' ? 'failed' : 'paid';
@@ -398,6 +416,7 @@ admin.get('/stats', (req, res) => {
     pendingBookings: q("SELECT COUNT(*) c FROM bookings WHERE status='pending'").c,
     aiToday: db.prepare('SELECT COUNT(*) c FROM ai_usage WHERE ts>?').get(startOfTaipeiDay(Date.now())).c,
     paymentProvider: PAYMENT_PROVIDER,
+    manualPayConfigured: !!MANUAL_PAY_INFO,
     aiMode: process.env.GEMINI_API_KEY ? 'gemini' : 'mock'
   });
 });

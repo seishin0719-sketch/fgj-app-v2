@@ -150,10 +150,36 @@
         <option value="monthly" ${selCycle === 'monthly' ? 'selected' : ''}>月繳</option>
         <option value="yearly" ${selCycle === 'yearly' ? 'selected' : ''}>年繳</option>
       </select>
-      <button class="btn btn-gold" onclick="fgjCheckout()">確認升級並付款</button>
-      <div class="hint">※ 付款完成並經金流通知確認後才會開通。價格以本頁顯示為準。</div>
+      ${manualMode()
+        ? `<button class="btn btn-gold" id="fgjCheckoutBtn" onclick="fgjCheckout()">建立訂單並查看匯款說明</button>
+      <div class="hint">※ 目前採人工收款：建立訂單後，請依匯款說明付款並聯絡客服，經確認款項後才會開通。價格以本頁顯示為準。</div>`
+        : `<button class="btn btn-gold" id="fgjCheckoutBtn" onclick="fgjCheckout()">確認升級並付款</button>
+      <div class="hint">※ 付款完成並經金流通知確認後才會開通。價格以本頁顯示為準。</div>`}
       <div class="hint" id="refundNote">退款規則見<a href="/terms.html#art-7" target="_blank" rel="noopener" style="color:var(--violet);font-weight:700">服務條款第 7 條</a>。</div>`);
   };
+  // 人工收款：CFG 尚未載入時也視為人工收款（預設模式即 manual）
+  function manualMode() { return !CFG || !CFG.paymentProvider || CFG.paymentProvider === 'manual'; }
+  function planLabel(k) { const pl = (CFG && CFG.plans && CFG.plans[k]) || {}; return pl.name || k; }
+  // 人工請款說明頁：訂單編號、金額、匯款資訊（由伺服器設定提供；空值時提示聯絡客服）
+  function showManualPay(r) {
+    const o = r.order || {}, c = r.checkout || {};
+    const cycleTxt = o.cycle === 'yearly' ? '年繳' : '月繳';
+    const info = c.configured && c.payInfo
+      ? `<div class="hint" style="white-space:pre-wrap;font-size:14px;color:var(--violet-deep);background:#f6f2ff;border-radius:10px;padding:10px 12px">${esc(c.payInfo)}</div>`
+      : `<div class="hint" id="manualPayEmpty" style="font-size:14px;color:#b45309;background:#fff7e6;border-radius:10px;padding:10px 12px"><b>匯款資訊尚未設定</b>，請先透過 LINE OA 聯絡客服取得匯款方式，並提供下方訂單編號。</div>`;
+    openModal('人工請款說明', `
+      <div style="text-align:center;margin-bottom:10px"><div style="font-size:14px;font-weight:800;color:var(--violet-deep)">訂單已建立，尚未付款</div></div>
+      <div class="hint" id="manualPayOrder" style="font-size:14px;line-height:1.9">
+        訂單編號：<b style="user-select:all;font-family:monospace">${esc(o.order_no)}</b><br>
+        方案：${esc(planLabel(o.plan))}（${esc(cycleTxt)}）<br>
+        應付金額：<b>${esc(money(o.amount))}</b>（${esc((CFG && CFG.currency) || 'TWD')}）
+      </div>
+      <label class="fl">匯款資訊</label>
+      ${info}
+      <div class="hint">匯款後請透過 LINE OA 聯絡客服，提供訂單編號與匯款資料（例如帳號末五碼、匯款日期）。經確認款項後，才會開通付費功能；訂單建立本身不代表已開通。</div>
+      <div class="hint" id="refundNote">退款規則見<a href="/terms.html#art-7" target="_blank" rel="noopener" style="color:var(--violet);font-weight:700">服務條款第 7 條</a>。</div>
+      <button class="btn btn-gold" onclick="closeModal()">我知道了</button>`);
+  }
   window.fgjSelPlan = function (k) { selPlan = k; openMember(); };
   window.fgjSelCycle = function (c) { selCycle = c; };
   window.fgjCheckout = async function () {
@@ -161,6 +187,7 @@
     try {
       const r = await api('POST', '/api/orders', { plan: selPlan, cycle: selCycle });
       const c = r.checkout;
+      if (c.type === 'manual') { showManualPay(r); return; }
       if (c.type === 'redirect') { location.href = c.url; return; }
       if (c.type === 'form') {
         const f = document.createElement('form'); f.method = 'POST'; f.action = c.action;

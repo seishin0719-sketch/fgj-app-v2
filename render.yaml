@@ -17,7 +17,9 @@ services:
       - key: PRICES_FILE
         value: ./config/prices.json
       - key: PAYMENT_PROVIDER
-        value: mock
+        value: manual
+      - key: MANUAL_PAY_INFO
+        sync: false
       - key: PAYMENT_WEBHOOK_SECRET
         generateValue: true
       - key: ADMIN_EMAIL

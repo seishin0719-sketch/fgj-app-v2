@@ -26,7 +26,7 @@ class Client {
 
 (async () => {
   const env = { ...process.env, NODE_ENV: 'development', PORT: String(PORT), DB_FILE: path.join(tmp, 'test.sqlite'), PRICES_FILE: './config/prices.test.json',
-    ADMIN_EMAIL, ADMIN_PASSWORD: ADMIN_PW, PAYMENT_PROVIDER: 'mock', PAYMENT_WEBHOOK_SECRET: 'test-secret-0123456789abcdef', GEMINI_API_KEY: '' };
+    ADMIN_EMAIL, ADMIN_PASSWORD: ADMIN_PW, PAYMENT_PROVIDER: 'mock', ALLOW_MOCK_PAYMENT: 'true', PAYMENT_WEBHOOK_SECRET: 'test-secret-0123456789abcdef', GEMINI_API_KEY: '' };
   const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
   for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }

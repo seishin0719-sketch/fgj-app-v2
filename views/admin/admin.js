@@ -31,7 +31,7 @@
       return `<div class="sg">
         ${[['會員總數', s.members], ['有效付費會員', s.paid], ['金牌', s.gold], ['鑽石', s.diamond], ['本月營收（NT$）', s.revenueThisMonth.toLocaleString()], ['待付款訂單', s.pendingOrders], ['待確認預約', s.pendingBookings], ['今日 AI 諮詢次數', s.aiToday]]
           .map(([l, n]) => `<div class="st"><div class="nm">${esc(n)}</div><div class="lb">${esc(l)}</div></div>`).join('')}</div>
-        <div class="cd"><b>系統狀態</b><br>AI：${s.aiMode === 'gemini' ? '已連線 Gemini（伺服器端）' : '測試模式（未設定 GEMINI_API_KEY）'}<br>金流：${esc(s.paymentProvider)}${s.paymentProvider === 'mock' ? '（模擬，正式上線前需改為綠界或藍新）' : ''}</div>`;
+        <div class="cd"><b>系統狀態</b><br>AI：${s.aiMode === 'gemini' ? '已連線 Gemini（伺服器端）' : '測試模式（未設定 GEMINI_API_KEY）'}<br>金流：${s.paymentProvider === 'manual' ? '人工收款（匯款資訊' + (s.manualPayConfigured ? '已設定' : '尚未設定，會員會看到「請聯絡客服」') + '）' : esc(s.paymentProvider) + (s.paymentProvider === 'mock' ? '（⚠️ 模擬付款已啟用，任何會員可免費升級；正式環境必須關閉）' : '')}</div>`;
     },
     async members() {
       return `<div class="cd"><div class="bar"><input id="mq" placeholder="搜尋姓名／Email／手機"><select id="mt"><option value="">全部等級</option><option value="free">免費</option><option value="gold">金牌</option><option value="diamond">鑽石</option></select>
@@ -40,7 +40,7 @@
     },
     async orders() {
       const d = await api('GET', '/orders');
-      return `<div class="cd"><div class="note">訂單只會由「金流通知（webhook）驗證通過」自動改為已付款。若為銀行轉帳等人工收款，可用「人工對帳」並填寫備註（會留紀錄）。</div>
+      return `<div class="cd"><div class="note">人工收款模式：訂單只能由管理員確認款項後按「人工對帳」並填寫備註（轉帳末五碼、日期；會留紀錄）改為已付款。</div>
         <table><thead><tr><th>訂單號</th><th>會員</th><th>方案</th><th>金額</th><th>金流</th><th>建立</th><th>付款</th><th>狀態</th><th>操作</th></tr></thead><tbody>
         ${d.orders.map(o => `<tr><td>${esc(o.order_no)}</td><td>${esc(o.member_name)}</td><td>${tierTag(o.plan)} ${o.cycle === 'monthly' ? '月繳' : '年繳'}</td><td>${esc(o.amount.toLocaleString())}</td><td>${esc(o.provider)}</td><td>${tw(o.created_at)}</td><td>${tw(o.paid_at)}</td>
           <td><span class="tg ${o.status === 'paid' ? 'tg-ok' : o.status === 'pending' ? '' : 'tg-bad'}">${esc(OST[o.status] || o.status)}</span></td>

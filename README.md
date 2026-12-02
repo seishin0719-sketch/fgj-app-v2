@@ -67,7 +67,9 @@ npm start
 | `GEMINI_API_KEY` | **只能放在伺服器**。留空就是「測試模式」，AI 回覆會是模擬文字 |
 | `GEMINI_MODEL` | 預設沿用原版的 `gemini-3.5-flash`，可依 Google 現行的型號名稱調整 |
 | `PRICES_FILE` | 價格設定檔，預設 `./config/prices.json` |
-| `PAYMENT_PROVIDER` | `mock`（模擬）／`ecpay`（綠界）／`newebpay`（藍新）。後兩者還沒實作 |
+| `PAYMENT_PROVIDER` | 預設 `manual`（人工收款）。`mock`（模擬）只有同時設 `ALLOW_MOCK_PAYMENT=true` 且非 production 才生效，否則自動退回 `manual`。`ecpay`／`newebpay` 還沒實作 |
+| `ALLOW_MOCK_PAYMENT` | 僅本機／測試用：`true` 才允許模擬金流。**正式／對外站不要設** |
+| `MANUAL_PAY_INFO` | 人工收款的匯款說明（銀行、戶名、帳號），只放在主機環境變數，不進 git；換行可寫字面 `\n`。空值時會員看到「匯款資訊尚未設定，請聯絡客服」 |
 | `PAYMENT_WEBHOOK_SECRET` | 驗證模擬金流通知用的長隨機字串 |
 | `PUBLIC_BASE_URL` | 對外網址，給金流回呼使用 |
 
