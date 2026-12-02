@@ -152,7 +152,8 @@ class Client {
     ok(r.data.plans && r.data.plans.gold.monthly === 1 && r.data.plans.gold.yearly === 10, '/api/config 金牌為測試價 1／10');
     ok(r.data.plans.diamond.monthly === 2 && r.data.plans.diamond.yearly === 20, '/api/config 鑽石為測試價 2／20');
     r = await m.req('POST', '/api/bookings', { type: '電話諮詢', category: '其他', date: '2099-01-01', slot: '13:00-13:30', summary: '同日同時段第二筆申請' }); ok(r.status === 200, '同日同時段第二筆申請（待確認）仍可送出');
-    r = await m.req('POST', '/api/orders', { plan: 'gold', cycle: 'monthly' }); const o3 = r.data.order.order_no;
+    r = await m.req('POST', '/api/orders', { plan: 'gold', cycle: 'monthly' }); ok(r.status === 409, '鑽石未到期時不可建立金牌訂單（G7）→ 409');
+    r = await m.req('POST', '/api/orders', { plan: 'diamond', cycle: 'monthly' }); const o3 = r.data.order.order_no;
     await m.req('POST', `/api/pay/mock/${o3}/complete`, { result: 'fail' });
     r = await m.req('GET', '/api/me'); ok(r.data.user.tier === 'diamond' && r.data.orders.find(o => o.order_no === o3).status === 'failed', '付款失敗 → 訂單 failed，等級不變');
 

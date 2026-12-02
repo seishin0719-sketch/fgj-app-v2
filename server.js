@@ -39,6 +39,7 @@ const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 const ADMIN_SESSION_TTL_MS = 4 * 3600 * 1000; // 後台登入有效期上限 4 小時
 const RETIRED_TEST_ADMIN_EMAIL = 'admin@fgj-test.tw';
 const TIER_RANK = { free: 0, gold: 1, diamond: 2 };
+const LOWER_TIER_MSG = '此會員目前有尚未到期的較高等級，不能開通較低等級的訂單（會縮短原有期限）。此訂單未開通，請改以退款／取消訂單處理，或先與客戶確認。';
 
 if (REQUESTED_PROVIDER !== PAYMENT_PROVIDER) console.warn(`[警告] PAYMENT_PROVIDER=${KNOWN_PROVIDERS.includes(REQUESTED_PROVIDER) ? REQUESTED_PROVIDER : '（未知值）'} 未啟用（模擬金流需 ALLOW_MOCK_PAYMENT=true 且非 production），已改用人工收款（manual）。`);
 if (PAYMENT_PROVIDER === 'manual' && !MANUAL_PAY_INFO) console.warn('[警告] 人工收款模式但 MANUAL_PAY_INFO 未設定：會員會看到「匯款資訊尚未設定，請聯絡客服」。');
@@ -221,6 +222,8 @@ app.post('/api/orders', requireMember, wrap(async (req, res) => {
   const cycle = S.V.oneOf(req.body?.cycle, ['monthly', 'yearly'], '繳費週期');
   const amount = PRICES.plans[plan]?.[cycle];
   if (!Number.isInteger(amount) || amount <= 0) throw S.bad('此方案價格尚未公布，暫時無法線上付款', 409);
+  // G7：已有未到期的較高等級時，不可再建立較低等級訂單
+  if (TIER_RANK[plan] < TIER_RANK[effectiveTier(req.user)]) throw S.bad('您目前已是較高等級會員（尚未到期），不能購買較低等級方案。如有需要請聯絡客服。', 409);
   const provider = payments.get(PAYMENT_PROVIDER);
   // 同一會員 30 分鐘內同方案未付款訂單直接沿用，避免重複建立
   let order = db.prepare("SELECT * FROM orders WHERE user_id=? AND plan=? AND cycle=? AND status='pending' AND created_at>datetime('now','-30 minutes') ORDER BY id DESC").get(req.user.id, plan, cycle);
@@ -256,8 +259,11 @@ function markPaid(order, tradeNo, actorId, req) {
     const cur = db.prepare('SELECT * FROM orders WHERE id=?').get(order.id);
     if (cur.status === 'paid') return false; // 冪等：重複通知不重複加值
     if (!['pending', 'failed'].includes(cur.status)) return false;
-    db.prepare("UPDATE orders SET status='paid', paid_at=datetime('now'), provider_trade_no=? WHERE id=?").run(tradeNo, cur.id);
     const u = db.prepare('SELECT * FROM users WHERE id=?').get(cur.user_id);
+    // G7：會員目前有「未到期的較高等級」時，不開通較低等級訂單（否則等級維持高階、到期日卻被改成較短的低階日期）。
+    // 訂單維持原狀（待付款），由管理員處理（例如退款／取消訂單，或另行決定補償方式）。
+    if (TIER_RANK[cur.plan] < TIER_RANK[effectiveTier(u)]) throw S.bad(LOWER_TIER_MSG, 409);
+    db.prepare("UPDATE orders SET status='paid', paid_at=datetime('now'), provider_trade_no=? WHERE id=?").run(tradeNo, cur.id);
     const now = Date.now();
     let base = now;
     if (u.tier === cur.plan && u.tier_expires_at && parseDbTime(u.tier_expires_at) > now) base = parseDbTime(u.tier_expires_at);
