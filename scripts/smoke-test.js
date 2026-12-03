@@ -182,7 +182,14 @@ class Client {
     r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 200 && r.data.members === 1 && r.data.diamond === 1, '儀表板統計正確（1 位會員、1 位鑽石）');
     r = await ad.req('GET', '/api/admin/members'); const mem = r.data.members[0];
     ok(mem && mem.email === 't1@example.com' && mem.phone === '0900000001' && !mem.email.includes('*') && !mem.phone.includes('*') && !('password_hash' in mem), '會員列表明文顯示 Email／手機，不回傳密碼雜湊');
+    ok('admin_note' in mem && mem.admin_note === '', '會員列表含空的備註欄');
     r = await ad.req('POST', `/api/admin/members/${mem.id}/reveal`, { reason: '客服核對' }); ok(r.data.email === 't1@example.com' && r.data.phone === '0900000001', '單筆查看 API 仍可用並回傳完整個資（留紀錄）');
+    r = await ad.req('PATCH', `/api/admin/members/${mem.id}`, { admin_note: '包租公硬功夫學員' }); ok(r.status === 200, '管理員可寫會員備註');
+    r = await ad.req('GET', '/api/admin/members'); ok(r.data.members[0].admin_note === '包租公硬功夫學員', '列表看得到剛寫的備註');
+    r = await m.req('GET', '/api/me'); ok(!('admin_note' in r.data.user) && !JSON.stringify(r.data).includes('admin_note') && !JSON.stringify(r.data).includes('包租公硬功夫學員'), '會員 /api/me 不含備註欄與備註內容');
+    r = await m.req('PATCH', `/api/admin/members/${mem.id}`, { admin_note: 'hack' }); ok(r.status === 403, '一般會員不可改備註');
+    r = await ad.req('PATCH', `/api/admin/members/${mem.id}`, { admin_note: 'x'.repeat(501) }); ok(r.status === 400, '備註超過 500 字 → 400');
+    r = await ad.req('GET', '/api/admin/members'); ok(r.data.members[0].admin_note === '包租公硬功夫學員', '超長寫入失敗後原備註不變');
     r = await ad.req('PATCH', `/api/admin/members/${mem.id}`, { tier: 'gold', tier_expires_at: null }); ok(r.status === 400, '付費等級未給到期日 → 400');
     r = await ad.req('GET', '/api/admin/orders'); ok(r.data.orders.length === 3, '訂單列表 3 筆');
     r = await ad.req('GET', '/api/admin/revenue'); ok(r.data.total === 1 + 20 && r.data.count === 2, '營收報表 = 已付款訂單加總（測試價 1+20）');

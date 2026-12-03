@@ -472,7 +472,7 @@ admin.get('/stats', (req, res) => {
 
 admin.get('/members', (req, res) => {
   const { q = '', tier = '', status = '' } = req.query;
-  let sql = "SELECT id,name,email,phone,identity,tier,tier_expires_at,status,created_at,last_login_at,must_change_password FROM users WHERE role='member'";
+  let sql = "SELECT id,name,email,phone,identity,tier,tier_expires_at,status,created_at,last_login_at,must_change_password,admin_note FROM users WHERE role='member'";
   const args = [];
   if (q) { sql += ' AND (name LIKE ? OR email LIKE ? OR phone LIKE ?)'; const l = '%' + String(q).slice(0, 50) + '%'; args.push(l, l, l); }
   if (['free', 'gold', 'diamond'].includes(tier)) { sql += ' AND tier=?'; args.push(tier); }
@@ -538,10 +538,13 @@ admin.patch('/members/:id', wrap(async (req, res) => {
   let exp = m.tier_expires_at;
   if (b.tier_expires_at !== undefined) exp = b.tier_expires_at ? S.V.date(b.tier_expires_at) + ' 15:59:59' /* = 台北時間 23:59:59 */ : null;
   if (tier !== 'free' && !exp) throw S.bad('付費等級需設定到期日');
-  db.prepare('UPDATE users SET tier=?, tier_expires_at=?, status=? WHERE id=?').run(tier, exp, status, id);
+  // 備註未傳入時維持原值，避免「只調整等級」時把備註清掉；傳入空字串則清除。最多 500 字，純文字儲存。
+  let note = m.admin_note || '';
+  if (b.admin_note !== undefined) note = S.V.str(b.admin_note, { max: 500, name: '備註' });
+  db.prepare('UPDATE users SET tier=?, tier_expires_at=?, status=?, admin_note=? WHERE id=?').run(tier, exp, status, note, id);
   if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
-  audit(req.user.id, 'member.update', 'user:' + id, JSON.stringify({ tier, exp, status, reason: String(b.reason || '').slice(0, 200) }), req);
-  res.json({ ok: true });
+  audit(req.user.id, 'member.update', 'user:' + id, JSON.stringify({ tier, exp, status, reason: String(b.reason || '').slice(0, 200), admin_note: note.slice(0, 200) }), req);
+  res.json({ ok: true, admin_note: note });
 }));
 
 admin.get('/orders', (req, res) => {
