@@ -50,7 +50,7 @@
         $('mePlanSub').textContent = '目前：' + label + (bits.length ? '（' + bits.join('，') + '）' : '');
       }
     }
-    loadKb(); loadServerTemplates(); loadMyBookings(); loadDailyReports();
+    loadKb(); loadServerTemplates(); loadMyBookings(); loadDailyReports(); loadCourses();
     syncChatAck();
   }
   function legalCopy() { return (CFG && CFG.legal) || {}; }
@@ -336,6 +336,42 @@
   }
   const dailyMore = $('dailyReportMore');
   if (dailyMore) dailyMore.addEventListener('click', () => loadDailyReports(50));
+
+  // ---------- 包租公致富學院課程（只讀已上架，內容由後台課程管理維護） ----------
+  async function loadCourses() {
+    if (typeof window.fgjSetCourses !== 'function') return;
+    try {
+      const r = await api('GET', '/api/courses');
+      window.fgjSetCourses(r.courses || [], 'ready');
+    } catch (_) { window.fgjSetCourses([], 'error'); }
+  }
+  // 報名導向：LINE 官方帳號，或人工匯款說明（匯款資訊只由伺服器環境變數提供，需登入）。不建立訂單、不代表已報名。
+  window.fgjEnrollCourse = async function (id) {
+    try {
+      const r = await api('GET', '/api/courses/' + encodeURIComponent(id) + '/enroll');
+      if (r.mode === 'line') {
+        openModal('報名方式', `
+          <div style="font-size:13px;font-weight:800;color:var(--violet-deep);margin-bottom:8px">${esc(r.title)}</div>
+          <div class="hint" style="font-size:14px;line-height:1.9">請透過 LINE 官方帳號『包租公致富學院』（ID：${esc(r.lineId)}）聯繫客服報名，並告知課程名稱。<br>
+            <a href="${esc(r.lineUrl)}" target="_blank" rel="noopener" style="color:var(--violet);font-weight:700">${esc(r.lineUrl)}</a></div>
+          <div class="hint">此處不會線上扣款；客服確認報名與付款方式後才算報名完成。</div>
+          <button class="btn btn-gold" onclick="closeModal()">我知道了</button>`);
+        return;
+      }
+      const info = r.configured && r.payInfo
+        ? `<div class="hint" style="white-space:pre-wrap;font-size:14px;color:var(--violet-deep);background:#f6f2ff;border-radius:10px;padding:10px 12px">${esc(r.payInfo)}</div>`
+        : `<div class="hint" id="manualPayEmpty" style="font-size:14px;color:#b45309;background:#fff7e6;border-radius:10px;padding:10px 12px"><b>匯款資訊尚未設定</b>，請先透過 LINE OA（${esc(r.lineId)}）聯絡客服取得匯款方式，並告知課程名稱。</div>`;
+      openModal('人工匯款報名說明', `
+        <div class="hint" style="font-size:14px;line-height:1.9">課程：<b>${esc(r.title)}</b><br>應付金額：<b>${r.amount == null ? '請洽客服' : esc(money(r.amount))}</b>（${esc((CFG && CFG.currency) || 'TWD')}）</div>
+        <label class="fl">匯款資訊</label>
+        ${info}
+        <div class="hint">匯款後請透過 LINE OA（${esc(r.lineId)}）聯絡客服，提供課程名稱與匯款資料（例如帳號末五碼、匯款日期）。經確認款項後才算報名完成；此畫面不是訂單，也不代表已報名。</div>
+        <button class="btn btn-gold" onclick="closeModal()">我知道了</button>`);
+    } catch (e) {
+      if (e.status === 401) { closeModal(); toast('請先登入會員，再查看匯款說明'); go('sc-login'); return; }
+      toast(e.message);
+    }
+  };
 
   // ---------- 後台維護的知識庫與範本 ----------
   async function loadKb() {

@@ -76,6 +76,21 @@
             <button class="btn btn-d btn-s" data-act="rpdel" data-id="${a.id}">刪除</button></td></tr>`).join('') || '<tr><td colspan="7">尚無日報，請按「新增日報」開始寫第一則。</td></tr>'}
         </tbody></table></div>`;
     },
+    async courses() {
+      const d = await api('GET', '/courses'); window.__co = d.courses; window.__coCats = d.categories; window.__coDef = d.defaults;
+      return `<div class="cd"><div class="row" style="margin:0 0 12px"><button class="btn btn-p" data-act="conew">＋ 新增課程</button></div>
+        <div class="note">這裡管理 App「包租公致富學院」的課程。課程一律由您填寫真實內容；系統不預載任何示範課程或示範講師。<b>只有「已上架」的課程會顯示在前台</b>；草稿不會外流。講師欄留空，前台就不顯示講師。<br>
+        刪除：只有草稿可以刪除；已上架的課程請先「下架」（改回草稿，可再上架），要刪再刪。</div>
+        <table><thead><tr><th>排序</th><th>分類</th><th>課程名稱</th><th>講師</th><th>時數</th><th>定價</th><th>折數（金／鑽）</th><th>報名</th><th>狀態</th><th></th></tr></thead><tbody>
+        ${d.courses.map((c, i) => `<tr><td style="white-space:nowrap"><button class="btn btn-o btn-s" data-act="comove" data-dir="up" data-id="${c.id}" ${i === 0 ? 'disabled' : ''}>↑</button> <button class="btn btn-o btn-s" data-act="comove" data-dir="down" data-id="${c.id}" ${i === d.courses.length - 1 ? 'disabled' : ''}>↓</button></td>
+          <td>${esc(c.category)}</td><td>${esc(c.title)}</td><td>${c.instructor ? esc(c.instructor) : '<span class="muted">（不顯示）</span>'}</td><td>${c.hours == null ? '—' : esc(c.hours)}</td><td>${c.price == null ? '洽詢' : 'NT$' + esc(c.price.toLocaleString())}</td>
+          <td>${esc(c.discount_gold)}%／${esc(c.discount_diamond)}%</td><td>${c.enroll_mode === 'manual' ? '人工匯款' : 'LINE'}</td>
+          <td>${c.status === 'published' ? '<span class="tg tg-ok">已上架</span>' : '<span class="tg">草稿</span>'}</td>
+          <td style="white-space:nowrap"><button class="btn btn-o btn-s" data-act="coedit" data-i="${i}">編輯</button> ${c.status === 'published'
+            ? `<button class="btn btn-o btn-s" data-act="counpub" data-id="${c.id}">下架</button>`
+            : `<button class="btn btn-p btn-s" data-act="copub" data-id="${c.id}">上架</button> <button class="btn btn-d btn-s" data-act="codel" data-id="${c.id}">刪除</button>`}</td></tr>`).join('') || '<tr><td colspan="10">尚無課程。請按「新增課程」填入真實課程資料。</td></tr>'}
+        </tbody></table></div>`;
+    },
     async kb() {
       const d = await api('GET', '/kb'); window.__kb = d.articles;
       return `<div class="cd"><div class="row" style="margin:0 0 12px"><button class="btn btn-p" data-act="kbnew">＋ 新增條目</button></div>
@@ -110,7 +125,7 @@
         <div class="row"><button class="btn btn-p" data-act="pwchg">更新密碼</button></div></div>`;
     }
   };
-  const TITLES = { dashboard: '儀表板', members: '會員管理', orders: '訂單與付款', revenue: '營收報表', bookings: '鑽石預約管理', reports: '每日報管理', kb: '法律知識庫', templates: '範本管理', audit: '操作紀錄', settings: '設定與密碼' };
+  const TITLES = { dashboard: '儀表板', members: '會員管理', orders: '訂單與付款', revenue: '營收報表', bookings: '鑽石預約管理', reports: '每日報管理', courses: '課程管理', kb: '法律知識庫', templates: '範本管理', audit: '操作紀錄', settings: '設定與密碼' };
   let cur = 'dashboard';
   async function show(sec) {
     cur = sec; $('title').textContent = TITLES[sec];
@@ -127,6 +142,27 @@
         <td><button class="btn btn-o btn-s" data-act="medit" data-i="${i}">調整</button> <button class="btn btn-o btn-s" data-act="mreset" data-i="${i}">重設密碼</button></td></tr>`).join('') || '<tr><td colspan="8">尚無會員</td></tr>'}</tbody></table>`;
   }
   const tierSel = (id, v) => `<select id="${id}">${['free', 'gold', 'diamond'].map(t => `<option value="${t}" ${t === v ? 'selected' : ''}>${TIER[t]}</option>`).join('')}</select>`;
+  function coForm(a) {
+    const def = window.__coDef || { gold: 80, diamond: 60 };
+    a = a || { category: '法規', title: '', instructor: '', hours: '', price: '', summary: '', outline: [], discount_gold: def.gold, discount_diamond: def.diamond, enroll_mode: 'line', status: 'draft' };
+    const cats = (window.__coCats || ['法規']).map(c => `<option value="${esc(c)}" ${c === a.category ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    modal(`<h3>${a.id ? '編輯' : '新增'}課程</h3>
+      <label>分類</label><select id="f-cat">${cats}</select>
+      <label>課程名稱（必填）</label><input id="f-title" maxlength="100" value="${esc(a.title)}">
+      <label>講師（選填；留空則前台不顯示講師。請填真實資料）</label><input id="f-inst" maxlength="40" value="${esc(a.instructor || '')}">
+      <div style="display:flex;gap:10px"><div style="flex:1"><label>時數（小時，選填）</label><input id="f-hours" inputmode="decimal" maxlength="6" value="${esc(a.hours == null ? '' : a.hours)}"></div>
+      <div style="flex:1"><label>定價（NT$，整數；留空＝價格請洽客服）</label><input id="f-price" inputmode="numeric" maxlength="8" value="${esc(a.price == null ? '' : a.price)}"></div></div>
+      <div style="display:flex;gap:10px"><div style="flex:1"><label>金牌付費比例 %（80＝8 折，10–100）</label><input id="f-dg" inputmode="numeric" maxlength="3" value="${esc(a.discount_gold)}"></div>
+      <div style="flex:1"><label>鑽石付費比例 %（60＝6 折，10–100）</label><input id="f-dd" inputmode="numeric" maxlength="3" value="${esc(a.discount_diamond)}"></div></div>
+      <label>簡介（選填，最多 1000 字）</label><textarea id="f-sum" maxlength="1000" style="min-height:90px">${esc(a.summary || '')}</textarea>
+      <label>課程大綱（一行一項，最多 20 項、每項 120 字）</label><textarea id="f-outline" style="min-height:110px">${esc((a.outline || []).join('\n'))}</textarea>
+      <label>報名方式</label><select id="f-enroll"><option value="line" ${a.enroll_mode === 'line' ? 'selected' : ''}>導向 LINE 官方帳號（@720makfu）</option><option value="manual" ${a.enroll_mode === 'manual' ? 'selected' : ''}>人工匯款說明（需會員登入；匯款資訊來自伺服器環境變數）</option></select>
+      <div class="row">
+        <button class="btn btn-o" data-act="cosave" data-id="${a.id || ''}" data-status="draft">儲存草稿</button>
+        <button class="btn btn-p" data-act="cosave" data-id="${a.id || ''}" data-status="published">儲存並上架</button>
+        <button class="btn btn-o" data-act="close">取消</button>
+      </div><div class="err" id="f-err"></div>`);
+  }
   function kbForm(a) {
     a = a || { category: '法規', title: '', body: '', source_url: '', min_tier: 'free', published: 1 };
     modal(`<h3>${a.id ? '編輯' : '新增'}知識庫條目</h3><label>分類</label><input id="f-cat" maxlength="30" value="${esc(a.category)}"><label>標題</label><input id="f-title" maxlength="120" value="${esc(a.title)}">
@@ -215,6 +251,17 @@
       tpsave: async () => { const body = { category: $('f-cat').value, name: $('f-name').value, description: $('f-desc').value, fields: $('f-fields').value, body: $('f-body').value, min_tier: $('f-tier').value, published: $('f-pub').checked };
         await api(id ? 'PUT' : 'POST', id ? `/templates/${id}` : '/templates', body); closeModal(); show('templates'); },
       tpdel: async () => { if (!confirm('確定刪除？')) return; await api('DELETE', `/templates/${id}`); show('templates'); },
+      conew: () => coForm(), coedit: () => coForm(window.__co[i]),
+      cosave: async () => {
+        const body = { category: $('f-cat').value, title: $('f-title').value, instructor: $('f-inst').value, hours: $('f-hours').value.trim(), price: $('f-price').value.trim(),
+          discount_gold: $('f-dg').value.trim(), discount_diamond: $('f-dd').value.trim(), summary: $('f-sum').value,
+          outline: $('f-outline').value.split('\n').map(x => x.trim()).filter(Boolean), enroll_mode: $('f-enroll').value, status: b.dataset.status || 'draft' };
+        await api(id ? 'PUT' : 'POST', id ? `/courses/${id}` : '/courses', body); closeModal(); show('courses');
+      },
+      copub: async () => { await api('POST', `/courses/${id}/publish`); show('courses'); },
+      counpub: async () => { if (!confirm('確定下架這門課程？前台將不再顯示（資料保留，可再上架）。')) return; await api('POST', `/courses/${id}/unpublish`); show('courses'); },
+      comove: async () => { await api('POST', `/courses/${id}/move`, { direction: b.dataset.dir }); show('courses'); },
+      codel: async () => { if (!confirm('確定刪除這門草稿課程？刪除後無法復原。（想保留資料請不要刪除）')) return; await api('DELETE', `/courses/${id}`); show('courses'); },
       rpnew: () => rpForm(), rpedit: () => rpForm(window.__rp[i]),
       rpsave: async () => {
         const body = { title: $('f-title').value, category: $('f-cat').value, source_name: $('f-src').value, source_url: $('f-url').value, summary: $('f-sum').value, body: $('f-body').value, published_at: $('f-pubat').value || null, featured: $('f-feat').checked, status: b.dataset.status || 'draft' };

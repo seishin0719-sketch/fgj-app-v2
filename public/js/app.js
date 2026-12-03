@@ -1331,98 +1331,76 @@ function openComing(n){openModal(n,`
   <button class="btn btn-gold" style="margin-top:18px" onclick="closeModal();openMember()">查看會員方案</button></div>`)}
 
 /*==================== 包租公致富學院 ====================*/
-const CCATS=['全部','法規','契約','稅務','糾紛','經營'];
+/* 課程資料由後台「課程管理」維護，經 /api/courses 載入（見 bridge.js 的 fgjLoadCourses）；
+   這裡不再有任何寫死的課程、講師、折扣或「我的課程」進度。所有後台輸入內容一律先逸出再顯示。 */
+const CCATS=['全部','法規','契約','稅務','糾紛','經營','其他'];
 let curCCat='全部';
-const DISC={free:1,gold:0.8,diamond:0.6};
-const COURSES=[
- {id:'c1',cat:'法規',i:'⚖️',t:'租賃專法實務解析 — 房東必懂的 20 條',by:'張OO 律師（執業 15 年）',h:3,p:2800,
-  d:'完整解析《租賃住宅市場發展及管理條例》，從押金上限、租金調漲、終止事由到包租代管業者責任，一次搞懂法律紅線。',
-  outline:['租賃專法立法背景與適用對象','押金上限與租金調漲限制','出租人終止租約之合法事由','包租業與代管業之法定義務','違反專法之罰則與實務案例','Q&A 現場解答']},
- {id:'c2',cat:'契約',i:'📝',t:'房屋租賃契約擬定實戰班',by:'李OO 律師',h:4,p:3600,
-  d:'從零開始擬定一份能保護房東的租賃契約，逐條講解條款設計、特約事項與常見漏洞，並提供可立即使用的條款庫。',
-  outline:['定型化契約應記載與不得記載事項','租金、押金與給付方式條款設計','修繕責任與使用限制條款','提前終止與違約金條款','如何避免條款無效（顯失公平）','學員契約現場健檢']},
- {id:'c3',cat:'稅務',i:'🧾',t:'包租代管稅務申報實務',by:'陳OO 會計師',h:3,p:3200,
-  d:'包租與代管的稅務處理大不同。營業稅、營所稅、扣繳憑單與可扣抵成本，完整申報流程與節稅規劃一次學會。',
-  outline:['包租 vs 代管稅務差異','營業稅計算與發票開立','成本費用認列與憑證保存','扣繳憑單與所得申報','常見查帳風險與因應','節稅規劃案例']},
- {id:'c4',cat:'糾紛',i:'🏛️',t:'欠租與遷讓房屋訴訟實務',by:'王OO 律師',h:2.5,p:2400,
-  d:'從催告、終止、調解到強制執行，完整走一遍法律程序，並解析法院實務見解與常見敗訴原因。',
-  outline:['催告與終止之合法要件','支付命令與調解聲請','遷讓房屋訴訟攻防','強制執行程序與點交','如何避免違法自力救濟','實務判決解析']},
- {id:'c5',cat:'糾紛',i:'🔑',t:'點交爭議與押金處理實務',by:'張OO 律師',h:2,p:1980,
-  d:'退租點交是糾紛最高發生的環節。教你用現況確認書、點交記錄表與照片存證，建立完整的證據鏈。',
-  outline:['房屋現況確認書製作要領','點交流程與記錄表設計','損壞責任歸屬判斷','押金扣抵明細與正當性','爭議調解與訴訟舉證','實務案例研討']},
- {id:'c6',cat:'糾紛',i:'🛡️',t:'惡房客防範與徵信技巧',by:'劉OO 租管顧問',h:2,p:1680,
-  d:'事前防範勝於事後處理。從招租廣告、帶看觀察、身份徵信到契約條款，建立完整的風險篩選機制。',
-  outline:['招租階段的風險訊號','承租人身份與還款能力查核','緊急聯絡人與保證人設計','契約防護條款','入住後的預警機制','實務案例分享']},
- {id:'c7',cat:'經營',i:'💼',t:'包租代管創業經營班',by:'黃OO 業者（管理 300 戶）',h:6,p:6800,
-  d:'從 zero 到規模化經營的完整路徑：開發房東、招租去化、成本控管、團隊建立與系統化作業。',
-  outline:['包租代管商業模式分析','房東開發與議約技巧','招租去化與定價策略','修繕與廠商管理','成本結構與利潤控管','團隊與系統化作業','擴張過程的踩坑經驗']},
- {id:'c8',cat:'糾紛',i:'🤝',t:'租賃糾紛調解實務',by:'吳OO 調解委員',h:2,p:1580,
-  d:'不用上法院也能解決糾紛。調解委員視角解析調解流程、讓步策略與調解書的執行力。',
-  outline:['調解委員會聲請流程','調解前的準備與舉證','調解現場攻防技巧','調解書之效力與執行','調解不成立之下一步','實際案例演練']}
-];
-const MYC=[
- {t:'租賃專法實務解析',prog:60,left:'剩 2 堂'},
- {t:'房屋租賃契約擬定實戰班',prog:25,left:'剩 6 堂'}
-];
-function price(c){
-  const d=DISC[LEVEL];const now=Math.round(c.p*d/10)*10;
-  return{now,old:c.p,save:d<1?Math.round((1-d)*100):0};
+let COURSES=[];
+let COURSES_STATE='loading'; // loading｜ready｜error
+function cesc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function cmoney(n){return '$'+Number(n).toLocaleString()}
+window.fgjSetCourses=function(list,state){COURSES=Array.isArray(list)?list:[];COURSES_STATE=state||'ready';renderSchool()};
+function courseHours(c){return c.hours==null?'':`<span class="tag tag-free">${cesc(c.hours)} 小時</span>`}
+function coursePriceHtml(c){
+  const p=c.price;
+  if(!p)return `<div class="cprice"><span class="now" style="font-size:13px">價格請洽客服</span></div>`;
+  return `<div class="cprice"><span class="now">${cmoney(p.now)}</span>${p.savePct?`<span class="old">${cmoney(p.list)}</span><span class="save">省 ${cesc(p.savePct)}%</span>`:''}</div>`;
 }
+function discTxt(pct){return pct>=100?'':(pct%10===0?(pct/10)+' 折':pct+'%')}
 function renderSchool(){
-  document.getElementById('schoolChips').innerHTML=CCATS.map(c=>
-    `<button class="chip ${c===curCCat?'on':''}" onclick="curCCat='${c}';renderSchool()">${c}</button>`).join('');
-  document.getElementById('myCourses').innerHTML=MYC.map(m=>`
-    <div class="my-course">
-      <div class="ci" style="width:38px;height:38px;border-radius:10px;background:var(--violet-grad);
-        display:flex;align-items:center;justify-content:center;font-size:17px">▶️</div>
-      <div class="cn" style="flex:1">
-        <div style="font-size:12.5px;font-weight:700;color:var(--violet-deep)">${m.t}</div>
-        <div class="prog"><i style="width:${m.prog}%"></i></div>
-      </div>
-      <div style="text-align:right"><div style="font-size:11px;font-weight:800;color:var(--violet)">${m.prog}%</div>
-        <div style="font-size:10px;color:var(--text-sub);margin-top:2px">${m.left}</div></div>
-    </div>`).join('');
-  const list=COURSES.filter(c=>curCCat==='全部'||c.cat===curCCat);
-  document.getElementById('courseList').innerHTML=list.map(c=>{
-    const p=price(c);
-    return `<div class="course" onclick="openCourse('${c.id}')">
-      <div class="cp">${c.i}</div>
+  const chips=document.getElementById('schoolChips'),box=document.getElementById('courseList');
+  if(!chips||!box)return;
+  if(COURSES_STATE!=='ready'||!COURSES.length){
+    chips.innerHTML='';
+    box.innerHTML=`<div class="hint" id="courseEmpty" style="text-align:center;padding:26px 8px;color:var(--text-sub);font-size:13px">${COURSES_STATE==='loading'?'載入中…':COURSES_STATE==='error'?'課程暫時無法載入，請稍後再試':'課程準備中'}</div>`;
+    return;
+  }
+  const cats=CCATS.filter(c=>c==='全部'||COURSES.some(x=>x.category===c));
+  if(!cats.includes(curCCat))curCCat='全部';
+  chips.innerHTML=cats.map(c=>`<button class="chip ${c===curCCat?'on':''}" data-cat="${cesc(c)}">${cesc(c)}</button>`).join('');
+  chips.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{curCCat=b.getAttribute('data-cat');renderSchool()}));
+  const list=COURSES.filter(c=>curCCat==='全部'||c.category===curCCat);
+  box.innerHTML=list.map(c=>`<div class="course" data-cid="${cesc(c.id)}">
+      <div class="cp">🎓</div>
       <div class="cc">
-        <div class="ct">${c.t}</div>
-        <div class="cby">${c.by}</div>
-        <div class="cmeta"><span class="tag tag-violet">${c.cat}</span><span class="tag tag-free">${c.h} 小時</span></div>
-        <div class="cprice"><span class="now">$${p.now.toLocaleString()}</span>
-          ${p.save?`<span class="old">$${p.old.toLocaleString()}</span><span class="save">省 ${p.save}%</span>`:''}
-        </div>
-      </div></div>`}).join('');
+        <div class="ct">${cesc(c.title)}</div>
+        ${c.instructor?`<div class="cby">${cesc(c.instructor)}</div>`:''}
+        <div class="cmeta"><span class="tag tag-violet">${cesc(c.category)}</span>${courseHours(c)}</div>
+        ${coursePriceHtml(c)}
+      </div></div>`).join('');
+  box.querySelectorAll('[data-cid]').forEach(el=>el.addEventListener('click',()=>openCourse(+el.getAttribute('data-cid'))));
 }
 function openCourse(id){
-  const c=COURSES.find(x=>x.id===id);const p=price(c);
+  const c=COURSES.find(x=>x.id===id);if(!c)return;
+  const p=c.price;
+  const gd=discTxt(c.discounts.gold),dd=discTxt(c.discounts.diamond);
+  const discNote=[gd?'金牌 '+gd:'',dd?'鑽石 '+dd:''].filter(Boolean).join('／');
   openModal('課程詳情',`
     <div style="display:flex;gap:13px;align-items:center;margin-bottom:14px">
       <div class="cp" style="width:58px;height:58px;border-radius:12px;background:var(--violet-grad);
-        display:flex;align-items:center;justify-content:center;font-size:27px">${c.i}</div>
-      <div style="flex:1"><div style="font-size:14.5px;font-weight:800;color:var(--violet-deep);line-height:1.4">${c.t}</div>
-        <div style="font-size:11.5px;color:var(--text-sub);margin-top:4px">${c.by}</div></div>
+        display:flex;align-items:center;justify-content:center;font-size:27px">🎓</div>
+      <div style="flex:1"><div style="font-size:14.5px;font-weight:800;color:var(--violet-deep);line-height:1.4">${cesc(c.title)}</div>
+        ${c.instructor?`<div style="font-size:11.5px;color:var(--text-sub);margin-top:4px">${cesc(c.instructor)}</div>`:''}</div>
     </div>
-    <div style="font-size:12.5px;line-height:1.8;color:var(--text);background:var(--violet-pale);
-      padding:13px;border-radius:11px;margin-bottom:14px">${c.d}</div>
-    <div class="sec-title" style="margin:0 0 9px"><span class="bar"></span>📖 課程大綱</div>
+    ${c.summary?`<div style="font-size:12.5px;line-height:1.8;color:var(--text);background:var(--violet-pale);
+      padding:13px;border-radius:11px;margin-bottom:14px;white-space:pre-wrap">${cesc(c.summary)}</div>`:''}
+    ${c.outline.length?`<div class="sec-title" style="margin:0 0 9px"><span class="bar"></span>📖 課程大綱</div>
     <div style="margin-bottom:15px">${c.outline.map((o,i)=>`
       <div class="step"><div class="step-n">${i+1}</div>
-        <div class="step-c"><div class="sd" style="font-size:12.5px">${o}</div></div></div>`).join('')}</div>
+        <div class="step-c"><div class="sd" style="font-size:12.5px">${cesc(o)}</div></div></div>`).join('')}</div>`:''}
     <div style="background:#FFFBF0;border:1px solid rgba(212,175,55,.45);padding:14px;border-radius:12px;margin-bottom:14px">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span style="font-size:12.5px;color:#78350F;font-weight:700">課程費用</span>
-        <span style="font-size:22px;font-weight:800;color:var(--violet)">$${p.now.toLocaleString()}</span>
+        <span style="font-size:22px;font-weight:800;color:var(--violet)">${p?cmoney(p.now):'請洽客服'}</span>
       </div>
-      ${p.save?`<div style="font-size:11px;color:var(--gold-deep);margin-top:5px">
-        原價 $${p.old.toLocaleString()}，${LEVEL==='diamond'?'鑽石':'金牌'}會員現省 ${p.save}%（省 $${(p.old-p.now).toLocaleString()}）</div>`
-        :`<div style="font-size:11px;color:var(--text-sub);margin-top:5px">升級會員享折扣（金牌 8 折／鑽石 6 折）</div>`}
+      ${p&&p.savePct?`<div style="font-size:11px;color:var(--gold-deep);margin-top:5px">原價 ${cmoney(p.list)}，會員現省 ${cesc(p.savePct)}%（省 ${cmoney(p.list-p.now)}）</div>`
+        :(p&&discNote?`<div style="font-size:11px;color:var(--text-sub);margin-top:5px">升級會員享折扣（${cesc(discNote)}）</div>`:'')}
     </div>
-    <button class="btn btn-gold" onclick="closeModal();toast('已加入購物車，導向付款（展示）')">立即報名</button>
-    <button class="btn btn-outline" style="margin-top:9px" onclick="toast('已加入收藏')">♡ 加入收藏</button>
+    <div style="font-size:11px;color:var(--text-sub);line-height:1.7;margin-bottom:10px">${c.enrollMode==='manual'?'報名方式：人工匯款（需登入會員查看匯款說明）。':'報名方式：透過 LINE 官方帳號聯繫客服。'}按下「我要報名」不會自動扣款，也不代表已完成報名。</div>
+    <button class="btn btn-gold" data-enroll="${cesc(c.id)}">我要報名</button>
   `);
+  const eb=document.querySelector('#mBody [data-enroll]');
+  if(eb)eb.addEventListener('click',()=>{if(typeof window.fgjEnrollCourse==='function')window.fgjEnrollCourse(c.id)});
 }
 
 /*==================== 緊急服務 ====================*/

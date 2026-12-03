@@ -14,6 +14,7 @@ const legal = require('./lib/legal-copy');
 const legalPages = require('./lib/legal-pages');
 const dailyReports = require('./lib/daily-reports');
 const manualPay = require('./lib/manual-pay');
+const courses = require('./lib/courses');
 const clock = require('./lib/clock');
 const taipeiCal = require('./public/js/taipei-calendar.js');
 
@@ -384,6 +385,25 @@ app.get('/api/daily-reports', (req, res) => {
   res.json({ reports: (hasMore ? rows.slice(0, limit) : rows).map(r => dailyReports.publicItem(r, { paid, now: new Date() })), hasMore });
 });
 
+// ---------- 包租公致富學院課程（前台只讀已上架；草稿與內部欄位不外流） ----------
+const coursesLimiter = S.memoryLimiter({ windowMs: 60 * 1000, max: 120 });
+app.get('/api/courses', coursesLimiter, (req, res) => {
+  const tier = req.user && req.user.role === 'member' ? effectiveTier(req.user) : 'free';
+  const rows = db.prepare("SELECT * FROM courses WHERE status='published' ORDER BY sort_order, id").all();
+  res.json({ courses: rows.map(r => courses.publicItem(r, tier)), categories: courses.CATEGORIES });
+});
+// 報名導向：line＝導向既有公開 LINE 官方帳號；manual＝人工匯款說明（匯款資訊只來自環境變數 MANUAL_PAY_INFO，需登入會員才看得到，與升級方案的人工收款一致）。不建立訂單、不代表已報名。
+app.get('/api/courses/:id/enroll', coursesLimiter, wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = db.prepare("SELECT * FROM courses WHERE id=? AND status='published'").get(id);
+  if (!row) throw S.bad('找不到課程', 404);
+  if (row.enroll_mode === 'line') return res.json({ mode: 'line', title: row.title, lineId: courses.LINE_ID, lineUrl: courses.LINE_URL });
+  if (!req.user) throw S.bad('請先登入會員，再查看匯款說明', 401);
+  if (req.user.role !== 'member') throw S.bad('管理員帳號不可使用會員功能', 403);
+  const p = courses.priceFor(row, effectiveTier(req.user));
+  res.json({ mode: 'manual', title: row.title, amount: p ? p.now : null, configured: !!MANUAL_PAY_INFO, payInfo: MANUAL_PAY_INFO || '', lineId: courses.LINE_ID, lineUrl: courses.LINE_URL });
+}));
+
 // ================= 後台 =================
 const adminLoginLimiter = S.memoryLimiter({ windowMs: 15 * 60 * 1000, max: 10, message: '登入失敗次數過多，請 15 分鐘後再試' });
 app.get('/admin/login', strictCsp, (req, res) => {
@@ -688,6 +708,69 @@ admin.post('/daily-reports/import', wrap(async (req, res) => {
   }
   audit(req.user.id, 'daily_report.import', 'daily_report_batch', String(ids.length), req);
   res.json({ ids, count: ids.length });
+}));
+
+// 課程管理（audit_log 只記動作、課程 id 與名稱）。下架（改回草稿）為主；硬刪只允許草稿，已上架需先下架。
+function courseRow(id) {
+  const row = db.prepare('SELECT * FROM courses WHERE id=?').get(id);
+  if (!row) throw S.bad('找不到課程', 404);
+  return row;
+}
+const courseDetail = row => JSON.stringify({ title: row.title.slice(0, 100) });
+admin.get('/courses', (req, res) => {
+  res.json({ courses: db.prepare('SELECT * FROM courses ORDER BY sort_order, id').all().map(courses.adminItem), categories: courses.CATEGORIES, defaults: courses.DEFAULT_DISCOUNT });
+});
+admin.post('/courses', wrap(async (req, res) => {
+  const d = courses.input(req.body || {});
+  const next = (db.prepare('SELECT COALESCE(MAX(sort_order),0)+1 n FROM courses').get().n);
+  const r = db.prepare('INSERT INTO courses (category,title,instructor,hours,price,summary,outline,discount_gold,discount_diamond,enroll_mode,status,sort_order) VALUES (@category,@title,@instructor,@hours,@price,@summary,@outline,@discount_gold,@discount_diamond,@enroll_mode,@status,@sort_order)').run({ ...d, sort_order: next });
+  audit(req.user.id, 'course.create', 'course:' + r.lastInsertRowid, JSON.stringify({ title: d.title.slice(0, 100), status: d.status }), req);
+  res.json({ id: r.lastInsertRowid });
+}));
+admin.put('/courses/:id', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  courseRow(id);
+  const d = courses.input(req.body || {});
+  db.prepare("UPDATE courses SET category=@category,title=@title,instructor=@instructor,hours=@hours,price=@price,summary=@summary,outline=@outline,discount_gold=@discount_gold,discount_diamond=@discount_diamond,enroll_mode=@enroll_mode,status=@status,updated_at=datetime('now') WHERE id=@id").run({ ...d, id });
+  audit(req.user.id, 'course.update', 'course:' + id, JSON.stringify({ title: d.title.slice(0, 100), status: d.status }), req);
+  res.json({ ok: true });
+}));
+admin.post('/courses/:id/publish', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = courseRow(id);
+  db.prepare("UPDATE courses SET status='published', updated_at=datetime('now') WHERE id=?").run(id);
+  audit(req.user.id, 'course.publish', 'course:' + id, courseDetail(row), req);
+  res.json({ ok: true });
+}));
+admin.post('/courses/:id/unpublish', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = courseRow(id);
+  db.prepare("UPDATE courses SET status='draft', updated_at=datetime('now') WHERE id=?").run(id);
+  audit(req.user.id, 'course.unpublish', 'course:' + id, courseDetail(row), req);
+  res.json({ ok: true });
+}));
+admin.post('/courses/:id/move', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = courseRow(id);
+  const dir = S.V.oneOf((req.body || {}).direction, ['up', 'down'], '方向');
+  let moved = false;
+  db.transaction(() => {
+    const ids = db.prepare('SELECT id FROM courses ORDER BY sort_order, id').all().map(r => r.id);
+    const i = ids.indexOf(id), j = dir === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; moved = true; }
+    const up = db.prepare('UPDATE courses SET sort_order=? WHERE id=?');
+    ids.forEach((cid, k) => up.run(k + 1, cid)); // 順便把排序整理成 1..n
+  })();
+  if (moved) audit(req.user.id, 'course.move', 'course:' + id, JSON.stringify({ title: row.title.slice(0, 100), direction: dir }), req);
+  res.json({ ok: true, moved });
+}));
+admin.delete('/courses/:id', wrap(async (req, res) => {
+  const id = S.V.id(req.params.id);
+  const row = courseRow(id);
+  if (row.status === 'published') throw S.bad('已上架的課程不能直接刪除，請先下架（改回草稿）再刪除', 409);
+  db.prepare('DELETE FROM courses WHERE id=?').run(id);
+  audit(req.user.id, 'course.delete', 'course:' + id, courseDetail(row), req);
+  res.json({ ok: true });
 }));
 
 // 預約管理

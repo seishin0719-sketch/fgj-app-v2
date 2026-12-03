@@ -75,6 +75,11 @@ class Client {
     ok(String(appHtml).includes('dailyReportList') && String(js).includes('今日尚無更新'), '前台空狀態為「今日尚無更新」');
     const oldPriceMarks = ['目前：金牌會員（月繳 $500）', '目前：鑽石會員（月繳 $1,000）', '原價 $500', '原價 $1,000', '年繳方案較月繳節省 60%'];
     ok(!oldPriceMarks.some(t => String(js).includes(t) || String(bridge).includes(t)), '前台 JS 不含已作廢的會員價格文字');
+    const oldCourseMarks = ['租賃專法實務解析', '房屋租賃契約擬定實戰班', '包租代管創業經營班', '導向付款（展示）', '剩 2 堂', '已完成 60%'];
+    ok(!oldCourseMarks.some(t => String(js).includes(t) || String(appHtml).includes(t) || String(bridge).includes(t)), '前台已移除寫死的示範課程與「我的課程」假進度');
+    ok(String(js).includes('課程準備中') && String(bridge).includes("'/api/courses'"), '前台課程改讀公開 API，空清單顯示「課程準備中」');
+    r = await anon.req('GET', '/api/courses'); ok(r.status === 200 && Array.isArray(r.data.courses) && r.data.courses.length === 0, '公開課程 API：預設空陣列（不種示範課程）');
+    r = await anon.req('GET', '/api/admin/courses'); ok(r.status === 401, '後台課程 API 未登入 → 401');
     r = await anon.req('GET', '/admin/login'); ok(/script-src-attr 'none'/.test(r.headers.get('content-security-policy') || ''), '後台使用更嚴格 CSP');
 
     console.log('\n[3] 註冊 / CSRF / 驗證');
