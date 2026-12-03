@@ -467,7 +467,7 @@ a.legal-link{color:inherit;text-decoration:underline}
           <input class="input" type="password" id="lg-pwd" placeholder="請輸入密碼">
           <div class="lg-links">
             <span onclick="go('sc-register')">註冊新帳號</span>
-            <span onclick="toast('請透過 LINE OA 聯繫客服協助重設密碼')">忘記密碼</span>
+            <span onclick="go('sc-forgot')">忘記密碼</span>
           </div>
           <button class="btn btn-gold" onclick="doLogin()">登 入</button>
           <div class="lg-other">— 或使用其他方式登入 —</div>
@@ -476,6 +476,45 @@ a.legal-link{color:inherit;text-decoration:underline}
           </div>
           <div style="text-align:center;font-size:10.5px;color:rgba(255,255,255,.55);margin-top:22px;line-height:1.7">
             註冊即表示同意《<a class="legal-link" href="/terms.html" target="_blank" rel="noopener">服務條款</a>》與《<a class="legal-link" href="/privacy.html" target="_blank" rel="noopener">隱私權政策</a>》<br>本平台提供法律資訊參考，非律師專業意見
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 忘記密碼（目前由客服人工重設，不會自動寄信） -->
+    <div class="screen" id="sc-forgot">
+      <div class="login-wrap">
+        <div class="lg-in">
+          <div class="lg-title" style="font-size:21px">忘記密碼</div>
+          <div class="lg-sub">目前由客服人工協助重設</div>
+          <div id="forgotBody" style="background:rgba(255,255,255,.13);border:1.5px solid rgba(212,175,55,.4);border-radius:12px;padding:14px 15px;font-size:13px;line-height:1.85;color:#fff">
+            <b style="color:var(--gold-light)">本服務目前不會自動寄出重設密碼的信件或連結。</b><br>
+            請聯繫客服，由客服人工協助重設：<br>
+            ・LINE 官方帳號『包租公致富學院』（ID：@720makfu）：<a class="legal-link" href="https://lin.ee/TMsTOY1" target="_blank" rel="noopener">https://lin.ee/TMsTOY1</a><br>
+            ・客服電子郵件：<a class="legal-link" href="mailto:seishin0719@gmail.com">seishin0719@gmail.com</a>（本公司不提供電話聯絡）<br>
+            聯繫時請告知註冊時使用的姓名與手機號碼，供客服核對身分。客服處理後會提供一組臨時密碼，您登入時系統會要求您立即設定新密碼。<br>
+            <span style="font-size:11.5px;color:rgba(255,255,255,.75)">請勿在 LINE 或郵件中傳送身分證統一編號、信用卡號、銀行帳號，也不要把您的密碼告訴任何人。</span>
+          </div>
+          <button class="btn btn-gold" style="margin-top:18px" onclick="go('sc-login')">返回登入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 被客服重設密碼後：強制先設定新密碼 -->
+    <div class="screen" id="sc-force-pw">
+      <div class="login-wrap">
+        <div class="lg-in">
+          <div class="lg-title" style="font-size:21px">請先設定新密碼</div>
+          <div class="lg-sub">您的密碼已由客服重設，為了帳號安全，請立即改成只有您知道的新密碼</div>
+          <label class="fl">客服提供的臨時密碼</label>
+          <input class="input" type="password" id="fp-cur" autocomplete="current-password" placeholder="請輸入臨時密碼">
+          <label class="fl">新密碼</label>
+          <input class="input" type="password" id="fp-new" autocomplete="new-password" placeholder="至少 8 碼，含英文與數字">
+          <label class="fl">確認新密碼</label>
+          <input class="input" type="password" id="fp-new2" autocomplete="new-password" placeholder="請再輸入一次">
+          <button class="btn btn-gold" style="margin-top:16px" onclick="doForceChangePassword()">設定新密碼</button>
+          <div style="text-align:center;font-size:11.5px;color:rgba(255,255,255,.75);margin-top:16px">
+            <span style="color:var(--gold-light);font-weight:700;cursor:pointer" onclick="doLogout()">先登出</span>
           </div>
         </div>
       </div>

@@ -238,6 +238,20 @@ class Client {
     r = await ad.req('POST', '/api/ai/chat', { messages: [{ role: 'user', text: 'hi' }] }); ok(r.status === 403, '管理員帳號不可用會員 AI');
     r = await ad.req('POST', '/api/auth/logout', {}); r = await ad.req('GET', '/api/admin/stats'); ok(r.status === 401, '管理員登出後無法存取');
 
+    console.log('\n[9b] 管理員重設會員密碼（基本把關；完整情境見 scripts/admin-pw-reset.test.js）');
+    {
+      const pa = new Client(); await pa.session();
+      r = await pa.req('POST', '/api/admin/members/1/reset-password', {}); ok(r.status === 401, '未登入呼叫重設密碼 → 401');
+      r = await m.req('POST', '/api/admin/members/1/reset-password', {}); ok(r.status === 403, '一般會員呼叫重設密碼 → 403');
+      const pad = new Client(); await pad.session();
+      r = await pad.req('POST', '/api/admin/login', { account: ADMIN_EMAIL, password: ADMIN_PW }); await pad.session();
+      ok(r.status === 200, '管理員重新登入');
+      r = await pad.req('POST', '/api/admin/members/1/reset-password', {}, { noCsrf: true }); ok(r.status === 403, '管理員沒有 CSRF → 403');
+      r = await pad.req('POST', '/api/admin/members/99999/reset-password', {}); ok(r.status === 404, '不存在的會員 → 404');
+      const forgot = (await anon.req('GET', '/app.html')).data;
+      ok(String(forgot).includes('不會自動寄出重設密碼的信件或連結') && !String(forgot).includes('密碼重設連結已寄出'), '忘記密碼頁誠實說明人工重設、不自動寄信');
+    }
+
     console.log('\n[10] 登入失敗鎖定');
     const bf = new Client(); await bf.session();
     let st;

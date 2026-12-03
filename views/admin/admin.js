@@ -21,7 +21,7 @@
     return d;
   }
   function modal(html) { $('md').innerHTML = html; $('mo').classList.add('show'); }
-  function closeModal() { $('mo').classList.remove('show'); }
+  function closeModal() { $('mo').classList.remove('show'); $('md').innerHTML = ''; }
   $('mo').addEventListener('click', e => { if (e.target.id === 'mo' || e.target.dataset.act === 'close') closeModal(); });
   function flash(msg) { alert(msg); }
 
@@ -123,8 +123,8 @@
     const d = await api('GET', '/members?' + q); window.__mem = d.members;
     $('mlist').innerHTML = `<table><thead><tr><th>姓名</th><th>Email／手機</th><th>身份</th><th>等級</th><th>到期</th><th>狀態</th><th>註冊</th><th></th></tr></thead><tbody>
       ${d.members.map((m, i) => `<tr><td>${esc(m.name)}</td><td id="pii-${m.id}">${esc(m.email)}<br>${esc(m.phone)}</td><td>${esc(m.identity)}</td><td>${tierTag(m.effectiveTier)}${m.tier !== m.effectiveTier ? '<br><small>（' + esc(TIER[m.tier]) + '已過期）</small>' : ''}</td>
-        <td>${m.tier_expires_at ? esc(twDate(m.tier_expires_at)) : '—'}</td><td>${m.status === 'active' ? '<span class="tg tg-ok">啟用</span>' : '<span class="tg tg-bad">停用</span>'}</td><td>${esc(twDate(m.created_at))}</td>
-        <td><button class="btn btn-o btn-s" data-act="medit" data-i="${i}">調整</button></td></tr>`).join('') || '<tr><td colspan="8">尚無會員</td></tr>'}</tbody></table>`;
+        <td>${m.tier_expires_at ? esc(twDate(m.tier_expires_at)) : '—'}</td><td>${m.status === 'active' ? '<span class="tg tg-ok">啟用</span>' : '<span class="tg tg-bad">停用</span>'}${m.must_change_password ? '<br><span class="tg tg-gold">待改密碼</span>' : ''}</td><td>${esc(twDate(m.created_at))}</td>
+        <td><button class="btn btn-o btn-s" data-act="medit" data-i="${i}">調整</button> <button class="btn btn-o btn-s" data-act="mreset" data-i="${i}">重設密碼</button></td></tr>`).join('') || '<tr><td colspan="8">尚無會員</td></tr>'}</tbody></table>`;
   }
   const tierSel = (id, v) => `<select id="${id}">${['free', 'gold', 'diamond'].map(t => `<option value="${t}" ${t === v ? 'selected' : ''}>${TIER[t]}</option>`).join('')}</select>`;
   function kbForm(a) {
@@ -179,6 +179,25 @@
       medit: () => { const m = window.__mem[i]; modal(`<h3>調整會員：${esc(m.name)}</h3><label>等級</label>${tierSel('f-tier', m.tier)}<label>到期日（台北）</label><input type="date" id="f-exp" value="${esc(twDate(m.tier_expires_at))}">
           <label>狀態</label><select id="f-st"><option value="active" ${m.status === 'active' ? 'selected' : ''}>啟用</option><option value="disabled" ${m.status === 'disabled' ? 'selected' : ''}>停用</option></select>
           <label>調整原因（會記錄）</label><input id="f-reason" maxlength="200"><div class="row"><button class="btn btn-p" data-act="msave" data-id="${m.id}">儲存</button><button class="btn btn-o" data-act="close">取消</button></div><div class="err" id="f-err"></div>`); },
+      mreset: () => { const m = window.__mem[i]; modal(`<h3>重設會員密碼</h3>
+          <div class="note">您即將重設下列會員的登入密碼：<br><b>${esc(m.name)}</b><br>Email：${esc(m.email)}<br>手機：${esc(m.phone)}<br><br>重設後：該會員目前所有登入會立即登出；他下次登入必須先設定新密碼。此操作會留下操作紀錄（誰、何時、哪位會員，不含密碼）。請先確認對方身分。</div>
+          <label>重設方式</label>
+          <select id="f-rmode"><option value="temp">產生隨機臨時密碼（建議）</option><option value="custom">我自己設定一組密碼</option></select>
+          <div id="f-rcustom" style="display:none"><label>新密碼（8 碼以上，含英文與數字）</label><input type="password" id="f-rpw" autocomplete="new-password" maxlength="128"></div>
+          <div class="row"><button class="btn btn-p" id="f-rgo" data-act="mresetgo" data-id="${m.id}">確認重設</button><button class="btn btn-o" data-act="close">取消</button></div><div class="err" id="f-err"></div>`);
+        $('f-rmode').addEventListener('change', () => { $('f-rcustom').style.display = $('f-rmode').value === 'custom' ? 'block' : 'none'; }); },
+      mresetgo: async () => {
+        const mode = $('f-rmode').value; const body = { mode }; if (mode === 'custom') body.newPassword = $('f-rpw').value;
+        $('f-rgo').disabled = true;
+        let r; try { r = await api('POST', `/members/${id}/reset-password`, body); } catch (e) { $('f-rgo').disabled = false; throw e; }
+        // 一次性顯示：密碼只放在這個視窗的畫面上，關閉時整個視窗內容清空；不存入變數、不寫入網址或儲存空間。
+        modal(`<h3>密碼已重設</h3>` + (r.tempPassword
+          ? `<div class="note" style="background:#FFFBEB;color:#92400E">臨時密碼<b>只顯示這一次</b>，請透過客服管道轉告會員，勿截圖外流。會員登入後系統會要求他立刻改成自己的密碼。</div>
+             <div style="font-size:22px;letter-spacing:1px;font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--vp);padding:14px;border-radius:8px;text-align:center;user-select:all" id="f-tmp">${esc(r.tempPassword)}</div>
+             <div class="row"><button class="btn btn-o" data-act="mcopy">複製</button><button class="btn btn-p" data-act="close">我已記下，關閉</button></div>`
+          : `<div class="note">已設定為您輸入的密碼（不會再次顯示）。該會員下次登入須先設定新密碼，請透過客服管道告知他。</div><div class="row"><button class="btn btn-p" data-act="close">關閉</button></div>`));
+        loadMembers(); },
+      mcopy: async () => { const el = $('f-tmp'); if (!el) return; try { await navigator.clipboard.writeText(el.textContent); flash('已複製'); } catch (_) { flash('無法自動複製，請手動選取'); } },
       msave: async () => { await api('PATCH', `/members/${id}`, { tier: $('f-tier').value, tier_expires_at: $('f-exp').value || null, status: $('f-st').value, reason: $('f-reason').value }); closeModal(); loadMembers(); },
       opaid: async () => { const note = prompt('人工對帳備註（例如：轉帳末五碼、日期）：'); if (!note) return; await api('POST', `/orders/${id}/mark-paid`, { note }); show('orders'); },
       ocancel: async () => { if (!confirm('確定取消此訂單？')) return; await api('POST', `/orders/${id}/cancel`); show('orders'); },

@@ -92,6 +92,7 @@ app.use(cookies);
 app.use(loadSession);
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api', csrfGuard);
+app.use('/api', forcePasswordChangeGuard);
 
 // ---------- 靜態前台 ----------
 app.get('/', (req, res) => res.redirect('/app.html'));
@@ -177,6 +178,26 @@ app.post('/api/auth/logout', (req, res) => {
   clearCookie(res, 'fgj_sid');
   res.json({ ok: true });
 });
+
+// 會員改密碼：管理員重設後（must_change_password=1）必須先走這支才能使用其他功能；平常也可自行改密碼。
+// 以目前密碼驗證；每個會員每 15 分鐘最多 10 次嘗試（防止拿 session 猜目前密碼）。
+const changePasswordLimiter = S.memoryLimiter({ windowMs: 15 * 60 * 1000, max: 10, key: req => 'u' + (req.user ? req.user.id : req.ip) });
+app.post('/api/auth/change-password', requireMember, changePasswordLimiter, wrap(async (req, res) => {
+  const b = req.body || {};
+  const cur = typeof b.current === 'string' ? b.current : '';
+  if (!S.verifyPassword(cur, req.user.password_hash)) throw S.bad('目前密碼錯誤', 401);
+  const next = S.V.password(b.next);
+  if (b.next !== b.next2) throw S.bad('兩次新密碼不一致');
+  if (next === cur) throw S.bad('新密碼不可與目前密碼相同');
+  const forced = !!req.user.must_change_password;
+  db.transaction(() => {
+    db.prepare('UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?').run(S.hashPassword(next), req.user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id=? AND id_hash<>?').run(req.user.id, S.sha256(req.sessionId));
+    audit(req.user.id, 'member.password_changed', 'user:' + req.user.id, JSON.stringify({ forced }), req); // 不記任何密碼
+  })();
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
+  res.set('Cache-Control', 'no-store').json({ ok: true, user: publicUser(u) });
+}));
 
 app.get('/api/me', requireMember, (req, res) => {
   const orders = db.prepare('SELECT order_no,plan,cycle,amount,status,created_at,paid_at FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 20').all(req.user.id);
@@ -429,7 +450,7 @@ admin.get('/stats', (req, res) => {
 
 admin.get('/members', (req, res) => {
   const { q = '', tier = '', status = '' } = req.query;
-  let sql = "SELECT id,name,email,phone,identity,tier,tier_expires_at,status,created_at,last_login_at FROM users WHERE role='member'";
+  let sql = "SELECT id,name,email,phone,identity,tier,tier_expires_at,status,created_at,last_login_at,must_change_password FROM users WHERE role='member'";
   const args = [];
   if (q) { sql += ' AND (name LIKE ? OR email LIKE ? OR phone LIKE ?)'; const l = '%' + String(q).slice(0, 50) + '%'; args.push(l, l, l); }
   if (['free', 'gold', 'diamond'].includes(tier)) { sql += ' AND tier=?'; args.push(tier); }
@@ -451,6 +472,39 @@ admin.post('/members/:id/reveal', wrap(async (req, res) => {
   if (!m) throw S.bad('找不到會員', 404);
   audit(req.user.id, 'member.reveal_pii', 'user:' + id, String(req.body?.reason || '').slice(0, 200), req);
   res.json(m);
+}));
+// 管理員重設會員密碼（會員用「忘記密碼」找客服時）。
+//  mode=temp（預設）：伺服器產生隨機臨時密碼，只在這一次回應回傳給管理員；mode=custom：管理員自訂（需符合一般密碼規則），回應不回傳密碼。
+//  兩種都：用 scrypt 雜湊儲存、強制會員下次登入先改密碼（must_change_password=1）、刪除該會員全部既有 session、寫 member.reset_password 稽核（只記誰／哪個會員／模式，不含密碼）。
+//  防濫用：每位管理員每分鐘最多 RESET_PW.perAdminPerMin 次請求（含失敗）；每位管理員每小時最多 RESET_PW.perAdminPerHour 次成功重設、每位會員每小時最多 RESET_PW.perTargetPerHour 次（以稽核紀錄計，重啟不歸零）。
+const RESET_PW = { perAdminPerMin: 10, perAdminPerHour: 30, perTargetPerHour: 3 };
+const resetPwMinuteLimiter = S.memoryLimiter({ windowMs: 60 * 1000, max: RESET_PW.perAdminPerMin, key: req => 'resetpw:' + req.user.id, message: '重設密碼操作過於頻繁，請稍後再試' });
+admin.post('/members/:id/reset-password', resetPwMinuteLimiter, wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = S.V.id(req.params.id);
+  const b = req.body || {};
+  const mode = b.mode === undefined ? 'temp' : S.V.oneOf(b.mode, ['temp', 'custom'], '重設方式');
+  const m = db.prepare("SELECT id FROM users WHERE id=? AND role='member'").get(id);
+  if (!m) throw S.bad('找不到會員', 404);
+  let pw;
+  if (mode === 'custom') {
+    pw = S.V.password(b.newPassword);
+  } else pw = S.generateTempPassword();
+  const hourAgo = "datetime('now','-1 hour')";
+  const nAdmin = db.prepare(`SELECT COUNT(*) c FROM audit_log WHERE action='member.reset_password' AND actor_id=? AND created_at>${hourAgo}`).get(req.user.id).c;
+  const nTarget = db.prepare(`SELECT COUNT(*) c FROM audit_log WHERE action='member.reset_password' AND target=? AND created_at>${hourAgo}`).get('user:' + id).c;
+  if (nAdmin >= RESET_PW.perAdminPerHour || nTarget >= RESET_PW.perTargetPerHour) {
+    const e = S.bad(nTarget >= RESET_PW.perTargetPerHour ? '此會員 1 小時內已重設多次，請稍後再試' : '您 1 小時內重設次數已達上限，請稍後再試', 429);
+    e.retryAfter = 600; throw e;
+  }
+  const hash = S.hashPassword(pw);
+  let revoked = 0;
+  db.transaction(() => {
+    db.prepare('UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?').run(hash, id);
+    revoked = db.prepare('DELETE FROM sessions WHERE user_id=?').run(id).changes;
+    audit(req.user.id, 'member.reset_password', 'user:' + id, JSON.stringify({ mode, forceChange: true, sessionsRevoked: revoked }), req); // 不記任何密碼
+  })();
+  res.json(mode === 'temp' ? { ok: true, mode, tempPassword: pw, mustChangePassword: true } : { ok: true, mode, mustChangePassword: true });
 }));
 admin.patch('/members/:id', wrap(async (req, res) => {
   const id = S.V.id(req.params.id);
@@ -741,6 +795,14 @@ function csrfGuard(req, res, next) {
   if (!expect || !S.safeEqual(sent, expect)) return res.status(403).json({ error: '安全驗證失敗，請重新整理頁面（CSRF）' });
   next();
 }
+// 被管理員重設密碼的會員：改密碼完成前，除下列端點外一律 403（code=MUST_CHANGE_PASSWORD），前端據此導向改密碼畫面。
+const FORCE_PW_ALLOW = new Set(['/session', '/config', '/health', '/auth/login', '/auth/logout', '/auth/change-password']);
+function forcePasswordChangeGuard(req, res, next) {
+  if (req.user && req.user.role === 'member' && req.user.must_change_password && !FORCE_PW_ALLOW.has(req.path)) {
+    return res.status(403).json({ error: '請先設定新密碼後再使用', code: 'MUST_CHANGE_PASSWORD' });
+  }
+  next();
+}
 function requireMember(req, res, next) {
   if (!req.user) return res.status(401).json({ error: '請先登入' });
   if (req.user.role !== 'member') return res.status(403).json({ error: '管理員帳號不可使用會員功能' });
@@ -758,7 +820,7 @@ function effectiveTier(u) {
   return u.tier;
 }
 function publicUser(u) {
-  return { id: u.id, name: u.name, email: S.maskEmail(u.email), phone: S.maskPhone(u.phone), identity: u.identity, tier: effectiveTier(u), tierExpiresAt: u.tier_expires_at, disclaimerAcked: legal.hasCurrentAck(u), disclaimerAckVersion: u.disclaimer_ack_version || null };
+  return { id: u.id, name: u.name, email: S.maskEmail(u.email), phone: S.maskPhone(u.phone), identity: u.identity, tier: effectiveTier(u), tierExpiresAt: u.tier_expires_at, disclaimerAcked: legal.hasCurrentAck(u), disclaimerAckVersion: u.disclaimer_ack_version || null, mustChangePassword: !!u.must_change_password };
 }
 function parseDbTime(s) { return Date.parse(String(s).replace(' ', 'T') + 'Z'); } // DB 時間一律存 UTC
 function utcNow() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }

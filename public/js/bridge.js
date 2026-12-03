@@ -104,6 +104,7 @@
       const r = await api('POST', '/api/auth/login', { account: $('lg-acc').value, password: $('lg-pwd').value });
       $('lg-pwd').value = '';
       await refreshSession(); aiHistory = [];
+      if (ME && ME.mustChangePassword) { toast('請先設定新密碼'); go('sc-force-pw'); return; }
       toast('登入成功，歡迎回來，' + r.user.name + '！'); go('sc-home');
     } catch (e) { toast(e.message); }
   };
@@ -117,6 +118,21 @@
       $('rg-pwd').value = ''; $('rg-pwd2').value = '';
       await refreshSession(); aiHistory = [];
       toast('註冊成功，歡迎加入房管家！'); go('sc-home');
+    } catch (e) { toast(e.message); }
+  };
+  // ---------- 被客服重設密碼：強制先改密碼 ----------
+  // 伺服器在改密碼前，除改密碼／登出外的 API 一律回 403（code=MUST_CHANGE_PASSWORD）；前端同步把畫面鎖在改密碼頁。
+  const origGo = window.go;
+  window.go = function (id) {
+    if (ME && ME.mustChangePassword && id !== 'sc-force-pw' && id !== 'sc-login') return origGo('sc-force-pw');
+    return origGo(id);
+  };
+  window.doForceChangePassword = async function () {
+    try {
+      const r = await api('POST', '/api/auth/change-password', { current: $('fp-cur').value, next: $('fp-new').value, next2: $('fp-new2').value });
+      ['fp-cur', 'fp-new', 'fp-new2'].forEach(i => { $(i).value = ''; });
+      ME = r.user; await refreshSession(); aiHistory = [];
+      toast('密碼已更新，歡迎回來！'); go('sc-home');
     } catch (e) { toast(e.message); }
   };
   window.doLogout = async function () {
