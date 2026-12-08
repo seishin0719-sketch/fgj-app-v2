@@ -13,6 +13,7 @@ const payments = require('./lib/payments');
 const legal = require('./lib/legal-copy');
 const legalPages = require('./lib/legal-pages');
 const dailyReports = require('./lib/daily-reports');
+const dailyWriteToken = require('./lib/daily-report-write-token');
 const manualPay = require('./lib/manual-pay');
 const courses = require('./lib/courses');
 const clock = require('./lib/clock');
@@ -94,6 +95,16 @@ app.use(express.json({ limit: '32kb' }));
 app.use(cookies);
 app.use(loadSession);
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+// 日報專用寫入金鑰：只攔「POST /api/admin/daily-reports 且帶 Authorization: Bearer …」。
+// 正確 → 直接新增日報，不需管理員 session、不檢查 CSRF；不建立、不改動、不登出任何 session，也不回 Set-Cookie。
+// 錯誤或環境變數 DAILY_REPORT_WRITE_TOKEN 未設／為空 → 401。沒帶 Bearer → 不處理，照原本管理員登入＋CSRF 路徑。
+app.use(wrap(async (req, res, next) => {
+  if (!dailyWriteToken.isBearerDailyCreate(req)) return next();
+  if (!dailyWriteToken.tokenMatches(dailyWriteToken.bearerFrom(req))) {
+    return res.status(401).json({ error: '日報寫入金鑰無效或未設定' });
+  }
+  createDailyReport(req, res, { byToken: true });
+}));
 app.use('/api', csrfGuard);
 app.use('/api', forcePasswordChangeGuard);
 
@@ -658,12 +669,18 @@ admin.get('/daily-reports', (req, res) => {
 admin.get('/daily-reports/:id', (req, res) => {
   res.json({ report: reportRow(S.V.id(req.params.id)) });
 });
-admin.post('/daily-reports', wrap(async (req, res) => {
+// 新增日報（後台管理員 session 與日報專用寫入金鑰共用；欄位驗證完全照 dailyReports.input 原規則）。
+function createDailyReport(req, res, { byToken = false } = {}) {
   const d = dailyReports.input(req.body || {});
   if (d.status === 'published' && !d.published_at) d.published_at = utcNow();
   const r = db.prepare('INSERT INTO daily_reports (title,summary,body,source_name,source_url,category,published_at,status,featured) VALUES (@title,@summary,@body,@source_name,@source_url,@category,@published_at,@status,@featured)').run(d);
-  audit(req.user.id, 'daily_report.create', 'daily_report:' + r.lastInsertRowid, d.status, req);
+  // 金鑰寫入：actor_id 為 NULL，detail 前綴 daily-report-token（不記錄金鑰本身）。
+  if (byToken) audit(null, 'daily_report.create', 'daily_report:' + r.lastInsertRowid, 'daily-report-token; status=' + d.status, req);
+  else audit(req.user.id, 'daily_report.create', 'daily_report:' + r.lastInsertRowid, d.status, req);
   res.json({ id: r.lastInsertRowid });
+}
+admin.post('/daily-reports', wrap(async (req, res) => {
+  createDailyReport(req, res);
 }));
 admin.put('/daily-reports/:id', wrap(async (req, res) => {
   const id = S.V.id(req.params.id);
@@ -807,7 +824,7 @@ admin.patch('/bookings/:id', wrap(async (req, res) => {
 }));
 
 admin.get('/audit', (req, res) => {
-  res.json({ logs: db.prepare('SELECT a.id,a.action,a.target,a.detail,a.created_at,u.name actor FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 300').all() });
+  res.json({ logs: db.prepare("SELECT a.id,a.action,a.target,a.detail,a.created_at,CASE WHEN a.actor_id IS NULL AND a.detail LIKE 'daily-report-token%' THEN 'daily-report-token' ELSE u.name END actor FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 300").all() });
 });
 admin.get('/config', (req, res) => res.json({ prices: PRICES, plans: PLANS }));
 
