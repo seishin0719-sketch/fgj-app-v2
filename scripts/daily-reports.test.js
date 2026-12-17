@@ -6,31 +6,43 @@ const os = require('os');
 const path = require('path');
 const { formatPublishedLabel, parsePublishedAt, publicItem, input, parseLimit } = require('../lib/daily-reports');
 
-describe('每日報日期標籤（Asia/Taipei）', () => {
-  // 2026-12-02 00:00:00 台北 = 2026-12-01 16:00:00 UTC
-  const now = new Date('2026-12-01T16:00:00.000Z');
-
-  it('當日台北 00:00 整點為今日', () => {
-    assert.equal(formatPublishedLabel('2026-12-01 16:00:00', now), '今日');
+describe('每日報日期時間（Asia/Taipei，不再有「今日／昨日」標籤）', () => {
+  it('台北 00:00 整點顯示該日日期與 00:00', () => {
+    assert.equal(formatPublishedLabel('2026-12-01 16:00:00'), '12/2 00:00');
   });
-  it('前一秒（台北前一日 23:59:59）為昨日', () => {
-    assert.equal(formatPublishedLabel('2026-12-01 15:59:59', now), '昨日');
+  it('台北前一日 23:59 顯示前一日', () => {
+    assert.equal(formatPublishedLabel('2026-12-01 15:59:59'), '12/1 23:59');
   });
-  it('同一台北日稍晚仍為今日', () => {
-    assert.equal(formatPublishedLabel('2026-12-02 15:59:59', now), '今日');
+  it('12/17 日報（UTC 00:0x）顯示 12/17 08:0x', () => {
+    assert.equal(formatPublishedLabel('2026-12-17 00:06:00'), '12/17 08:06');
+    assert.equal(formatPublishedLabel('2026-12-17 00:01:00'), '12/17 08:01');
+  });
+  it('UTC 跨日：UTC 12/16 16:30 = 台北 12/17 00:30', () => {
+    assert.equal(formatPublishedLabel('2026-12-16 16:30:00'), '12/17 00:30');
   });
   it('再早一日顯示 M/D', () => {
-    // 2026-11-30 00:00 台北 = 2026-11-29 16:00 UTC；today 為 12/02 時應顯示 11/30
-    assert.equal(formatPublishedLabel('2026-11-29 16:00:00', now), '11/30');
+    assert.equal(formatPublishedLabel('2026-11-29 16:00:00'), '11/30 00:00');
   });
   it('跨年顯示 M/D（不含年份）', () => {
-    // 2025-12-31 00:00 台北 = 2025-12-30 16:00 UTC
-    assert.equal(formatPublishedLabel('2025-12-30 16:00:00', now), '12/31');
+    assert.equal(formatPublishedLabel('2025-12-30 16:00:00'), '12/31 00:00');
   });
-  it('翌日 00:00 台北看前一日為昨日', () => {
-    const next = new Date('2026-12-02T16:00:00.000Z'); // 2026-12-03 00:00 台北
-    assert.equal(formatPublishedLabel('2026-12-02 15:59:59', next), '昨日');
-    assert.equal(formatPublishedLabel('2026-12-02 16:00:00', next), '今日');
+  it('不論哪一天，都不會出現「今日」「昨日」', () => {
+    for (const v of ['2026-12-17 00:06:00', '2026-12-16 02:00:00', '2026-12-03 02:51:00']) {
+      assert.doesNotMatch(formatPublishedLabel(v), /今日|昨日/);
+    }
+  });
+  it('空值或無效值回空字串', () => {
+    assert.equal(formatPublishedLabel(null), '');
+    assert.equal(formatPublishedLabel('bad'), '');
+  });
+  it('前台列表與詳情不再寫死「今日／昨日」（空狀態「今日尚無更新」除外）', () => {
+    const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+    const i = js.indexOf('function renderDailyReports');
+    const j = js.indexOf('function openNews');
+    const list = js.slice(i, j);
+    const modal = js.slice(j, j + 2500);
+    assert.doesNotMatch(list, /今日(?!尚無更新)|昨日/);
+    assert.doesNotMatch(modal, /今日|昨日/);
   });
 });
 
@@ -59,7 +71,7 @@ describe('公開輸出與驗證', () => {
     assert.equal(item.summary, '');
     assert.equal(item.body, '');
     assert.equal(item.source_url, '');
-    assert.equal(item.date_label, '今日');
+    assert.equal(item.date_label, '12/2 00:00');
     assert.equal(item.featured, true);
   });
   it('付費會員看得到完整內容', () => {
